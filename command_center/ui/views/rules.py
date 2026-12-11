@@ -32,7 +32,7 @@ def show_army_rules(parent, book: RulesBook, army) -> RichTextWindow:
         w.h3(r["name"])
         w.html(r.get("description", ""))
 
-    dets = book.detachments(army.faction_id, army.detachment_names, army)
+    dets = book.detachments(army.faction_id, army.detachment_names)
     if not dets:
         w.h2("Detachment")
         w.meta(f"Could not match “{army.detachment or 'no detachment'}” to a Wahapedia detachment.")
@@ -98,8 +98,7 @@ def show_unit_abilities(parent, book: RulesBook, units: list) -> RichTextWindow:
         for e in book.enhancements_of(u):
             w.h3(e["name"], "Enhancement")
             w.html(e.get("description", ""))
-        attach_said = any(n in ("Leader", "Support") for n, _ in ab.get("Datasheet", []))     # BSData's says it
-        if (row.get("leader_head") or row.get("leader_footer")) and not attach_said:
+        if row.get("leader_head") or row.get("leader_footer"):
             w.h3("Attachment")
             w.html(row.get("leader_head", "") + "<br>" + row.get("leader_footer", ""))
         if row.get("damaged_w"):

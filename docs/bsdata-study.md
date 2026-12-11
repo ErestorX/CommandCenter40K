@@ -1,5 +1,10 @@
 # Study: BSData instead of Wahapedia for the army data
 
+> **Superseded (December 2026).** BSData's repositories, wh40k-11e included, were taken down from
+> GitHub in November 2026 after a DMCA notice from Games Workshop. The app reads Wahapedia alone
+> again; the BSData reader, its test fixtures and this study's scripts were removed. Kept as a
+> record of what was measured.
+
 Branch `bsdata_study`, 14 October 2026. BSData: [BSData/wh40k-11e](https://github.com/BSData/wh40k-11e) at
 `43519e4` (13 Oct 2026). Wahapedia: the app's export of 13 Oct 2026.
 

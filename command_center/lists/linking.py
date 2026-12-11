@@ -1,7 +1,6 @@
 """Link a parsed army list to its units' data, and turn list units into what the engine needs.
 
-The data is what `source` gives: command_center.data.armies.Armies (BSData first, completed by
-Wahapedia), or a plain Wahapedia."""
+The data is what `source` gives: Wahapedia's (command_center.data.wahapedia)."""
 from __future__ import annotations
 
 import re
@@ -23,9 +22,8 @@ def link_datasheets(army: ArmyList, source) -> ArmyList:
         u.label = u.name + (f" #{seen[u.name]}" if totals[u.name] > 1 else "")
         if u.datasheet:
             ds = u.datasheet
-            known = ds.other_gear | (ds.fallback.other_gear if ds.fallback else frozenset())
             u.unmatched_gear = sorted({n for n, _ in all_gear(u) if not match_weapon(n, ds)})
-            u.unknown_gear = [n for n in u.unmatched_gear if norm(n) not in known and norm(n) not in ds.gear]
+            u.unknown_gear = [n for n in u.unmatched_gear if norm(n) not in ds.other_gear]
     return army
 
 
@@ -42,18 +40,7 @@ def _keys(name: str) -> set[str]:
 
 
 def match_weapon(item: str, ds: Unit) -> list[Weapon]:
-    """All weapon profiles a list item refers to. A BSData unit knows each item by the name the list
-    gives it (Unit.gear; [] for wargear that isn't a weapon). Otherwise the datasheet's weapons named
-    like it; and for a BSData unit without the item, what its Wahapedia datasheet has (Unit.fallback)."""
-    if norm(item) in ds.gear:
-        return list(ds.gear[norm(item)])
-    hits = _by_name(item, ds)
-    if not hits and ds.fallback is not None:
-        return match_weapon(item, ds.fallback)
-    return hits
-
-
-def _by_name(item: str, ds: Unit) -> list[Weapon]:
+    """All weapon profiles a list item refers to: the datasheet's weapons named like it."""
     keys = _keys(item)
     hits = [w for w in ds.weapons if _keys(w.name) & keys or _keys(w.base_name) & keys]
     if hits:
@@ -102,8 +89,7 @@ def weapon_loads(u: ListUnit, source: str = "") -> list[WeaponLoad]:
             counts[w.name] = counts.get(w.name, 0) + cnt
             order.setdefault(w.name, w)
     if not order:   # gear not itemised in the list (e.g. "Melee Weapons"): assume the datasheet loadout
-        ds = u.datasheet.fallback or u.datasheet       # BSData's weapons are every option; Wahapedia's, fewer
-        for w in ds.weapons:
+        for w in u.datasheet.weapons:
             counts[w.name] = u.model_count
             order[w.name] = w
     return [WeaponLoad(order[n], counts[n], source or u.label) for n in order]

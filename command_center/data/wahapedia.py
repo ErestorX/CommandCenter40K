@@ -86,8 +86,7 @@ class Wahapedia:
         return (same or hits)[0]
 
     def datasheet_for(self, name: str, army) -> Unit | None:
-        """The datasheet a list's unit names, preferring the list's faction (see Armies, which asks
-        BSData first)."""
+        """The datasheet a list's unit names, preferring the list's faction."""
         did = self.find(name, army.faction_id)
         return self.unit(did) if did else None
 
