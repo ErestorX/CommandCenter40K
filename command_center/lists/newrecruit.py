@@ -21,6 +21,7 @@ from command_center.lists.registry import register_parser
 UNIT_RE = re.compile(r"^(?P<name>[^•\[].*?)\s*\[(?P<pts>\d+)\s*pts?\](?:\s*:\s*(?P<gear>.*))?$")
 MODEL_RE = re.compile(r"^(?P<n>\d+)x\s+(?P<name>.+?)(?:\s*\[\d+\s*pts?\])?\s*:\s*(?P<gear>.*)$")
 PTS_RE = re.compile(r"\s*\[[^\]]*pts?[^\]]*\]", re.I)
+UPGRADE_RE = re.compile(r"\s*\(upgrade\)", re.I)    # "Furious Assault (Upgrade)": a label, not a combo's parts
 
 
 def detect(text: str) -> bool:
@@ -44,7 +45,7 @@ def split_items(text: str) -> list[tuple[str, int]]:
     items.append(cur)
     out = []
     for it in items:
-        it = PTS_RE.sub("", it).strip()
+        it = UPGRADE_RE.sub("", PTS_RE.sub("", it)).strip()
         if not it:
             continue
         inner = re.search(r"\((.+)\)\s*$", it)

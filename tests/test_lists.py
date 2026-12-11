@@ -16,6 +16,29 @@ class SplitItemsTest(unittest.TestCase):
         self.assertEqual(split_items("Big gun and stubber [15 pts] (Stubber, 2x Big gun)"),
                          [("Stubber", 1), ("Big gun", 2)])
 
+    def test_an_upgrade_keeps_its_name(self):
+        self.assertEqual(split_items("Furious Assault (Upgrade) [15 pts], Combi-weapon"),
+                         [("Furious Assault", 1), ("Combi-weapon", 1)])
+
+
+class ChapterDatasheetTest(unittest.TestCase):
+    """Two datasheets of one name in one faction (the Space Marines' Impulsor and the Black Templars'):
+    a list takes the one of the Chapter its title names, and the generic one otherwise."""
+
+    def setUp(self):
+        from command_center.data.wahapedia import Wahapedia
+        from tests.helpers import FIXTURE_DATA
+        self.wd = Wahapedia(FIXTURE_DATA)                  # not the shared one: rows are added
+        for did, chapter in (("101", None), ("102", "Black Templars")):
+            self.wd.datasheets[did] = {"id": did, "name": "Impulsor", "faction_id": "SM"}
+            self.wd._keywords[did] = [{"keyword": "Adeptus Astartes", "is_faction_keyword": "true"}] + (
+                [{"keyword": chapter, "is_faction_keyword": "true"}] if chapter else [])
+
+    def test_the_chapters_own(self):
+        self.assertEqual(self.wd.find("Impulsor", "SM", "Imperium - Adeptus Astartes - Black Templars - Kaan"), "102")
+        self.assertEqual(self.wd.find("Impulsor", "SM", "Imperium - Adeptus Astartes - Space Marines - Mine"), "101")
+        self.assertEqual(self.wd.find("Impulsor", "SM"), "101")
+
 
 def _weapon(name, kind="Melee"):
     from command_center.core.dice import Dice

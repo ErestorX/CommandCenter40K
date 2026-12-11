@@ -61,8 +61,7 @@ class RulesBook:
         found = {norm(p) for p in army.title.split(" - ")} & faction
         for u in army.units:
             if u.datasheet:
-                found |= {norm(k["keyword"]) for k in self.wd._keywords.get(u.datasheet.id, [])
-                          if k.get("is_faction_keyword", "").lower() == "true"}
+                found |= self.wd.faction_keywords(u.datasheet.id)
         return found
 
     def enhancements_of(self, unit) -> list[dict]:

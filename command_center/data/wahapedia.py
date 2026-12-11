@@ -74,20 +74,30 @@ class Wahapedia:
         alias = FACTION_ALIASES.get(n)
         return alias if alias in self.factions else None
 
-    def find(self, name: str, faction_id: str | None = None) -> str | None:
-        """Datasheet id by name, preferring the given faction."""
+    def find(self, name: str, faction_id: str | None = None, title: str = "") -> str | None:
+        """Datasheet id by name, preferring the given faction; then, among that faction's datasheets of
+        the name, the one whose Faction keywords a list's `title` names ("... - Black Templars - ...":
+        their own Impulsor, with its multi-melta, rather than the Space Marines'), and not others."""
         n = norm(name)
         hits = [i for i, r in self.datasheets.items() if norm(r["name"]) == n]
         if not hits:
             hits = [i for i, r in self.datasheets.items() if norm(r["name"]) in (n.rstrip("s"), n + "s")]
         if not hits:
             return None
-        same = [i for i in hits if self.datasheets[i].get("faction_id") == faction_id]
-        return (same or hits)[0]
+        same = [i for i in hits if self.datasheets[i].get("faction_id") == faction_id] or hits
+        if title and len(same) > 1:
+            named = {norm(p) for p in title.split(" - ")}
+            same.sort(key=lambda i: -sum(1 if k in named else -1 for k in self.faction_keywords(i)))
+        return same[0]
+
+    def faction_keywords(self, did: str) -> set[str]:
+        """norm()-ed Faction keywords of a datasheet ("adeptusastartes", "blacktemplars")."""
+        return {norm(k["keyword"]) for k in self._keywords.get(did, [])
+                if k.get("is_faction_keyword", "").lower() == "true"}
 
     def datasheet_for(self, name: str, army) -> Unit | None:
-        """The datasheet a list's unit names, preferring the list's faction."""
-        did = self.find(name, army.faction_id)
+        """The datasheet a list's unit names, preferring the list's faction (and its Chapter: see find)."""
+        did = self.find(name, army.faction_id, army.title)
         return self.unit(did) if did else None
 
     def unit(self, did: str) -> Unit:
