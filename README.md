@@ -96,8 +96,9 @@ rather than just an average.
   Pain... and give the distance to the target, which decides which weapons are in range and
   whether Rapid Fire or Melta apply. Tick *Has Charged* when the unit charged this turn: Lance
   weapons then get +1 to wound. The numbers update as you tick.
-- Untick weapons you wouldn't fire, and drag the defender's models to change who takes the
-  wounds first.
+- Untick weapons you wouldn't fire, drag the attacker's weapons to change the order they fire
+  in, and drag the defender's models to change who takes the wounds first. The table under the
+  chart follows the firing order.
 - The little eye icons open the army's rules and stratagems, or a unit's abilities.
 
 ### Engagement Optimizer - every unit against every unit

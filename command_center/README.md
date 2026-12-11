@@ -204,10 +204,13 @@ do, Rapid Fire and Melta apply within half the weapon's range, Conversion beyond
 Hidden defender is not visible from further than its distance (15" unless typed), except to
 attacks that ignore cover. A target
 that is not visible is only shot at by [INDIRECT FIRE] weapons. The defender's additional
-invulnerable save never replaces a better one of its own. The wound allocation order is the list on
-the right (drag to reorder; Precision attacks go to the chosen character). Results: expected
-damage, models slain and the chance to destroy the unit, the distribution of models slain,
-and a line per weapon (attacks, hits, wounds, unsaved, damage).
+invulnerable save never replaces a better one of its own. The weapons fire in the order of the
+attacker's table (drag to reorder, "Reset order" for the datasheets' order): each one's damage is
+allocated before the next one's, so a weapon fired after the unit's models are worn down can waste
+less of its damage. The wound allocation order is the list on the right (drag to reorder;
+Precision attacks go to the chosen character). Results: expected damage, models slain and the
+chance to destroy the unit, the distribution of models slain, and a line per weapon (attacks,
+hits, wounds, unsaved, damage), in firing order.
 
 ## Disposition Cogitator
 
@@ -504,6 +507,7 @@ Team") and other Chapters' (`rules.CHAPTER_RULES`: the data files them all under
 
 - Benefit of Cover worsens the BS of ranged attacks by 1 (not vs Ignores Cover / Torrent / melee).
 - A unit uses the Toughness of the majority of its non-Character models.
+- Weapons are resolved one after another, in the attacker's firing order.
 - The defender sets the allocation order; Precision attacks go to one chosen Character first.
 - Save rolls for a weapon's attacks are resolved from the lowest result to the highest.
 - Normal damage is resolved before mortal wounds (Devastating Wounds); mortals spill over.

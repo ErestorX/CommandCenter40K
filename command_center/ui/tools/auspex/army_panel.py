@@ -1,5 +1,5 @@
 """One side of the Armies Auspex window: an army, its selected unit, attached characters, and
-role-specific options (weapons + attacker modifiers, or allocation order + defender modifiers)."""
+role-specific options (weapons in firing order + attacker modifiers, or allocation order + defender modifiers)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING, Callable
@@ -30,7 +30,7 @@ class ArmyPanel(Panel):
         self.unit: ListUnit | None = None
         self.options: dict[str, list[ListUnit]] = {"leader": [], "support": []}
         self.checked: dict[tuple[str, str], bool] = {}
-        self._loads: list[WeaponLoad] = []
+        self._loads: list[WeaponLoad] = []          # in firing order (the engine resolves them one after another)
         self._pending = state or {}
         self.order_keys: list[str] = []
         self._key_labels: dict[str, str] = {}
@@ -87,11 +87,17 @@ class ArmyPanel(Panel):
         col.addSpacing(6)
 
         if attacker:
-            col.addWidget(label("Weapons (click to include / exclude; profiles of one weapon are exclusive)", "muted"))
+            wh = QHBoxLayout()
+            wh.addWidget(label("Weapons, in firing order (click to include / exclude, drag to reorder; "
+                               "profiles of one weapon are exclusive)", "muted", wrap=True), 1)
+            wh.addWidget(button("Reset order", self._reset_weapon_order), 0, Qt.AlignBottom)
+            col.addLayout(wh)
             self.weapons_tree = Table([("on", "✓"), ("n", "#"), ("w", "Weapon"), ("a", "A"), ("sk", "Skill"), ("s", "S"),
                                        ("ap", "AP"), ("d", "D"), ("kw", "Abilities")],
                                       [24, 28, -130, 38, 38, 30, 32, 44, -110], rows=4)
             self.weapons_tree.itemClicked.connect(lambda item, _col: self._toggle_weapon(item))
+            self.weapons_tree.allow_reorder()
+            self.weapons_tree.reordered.connect(self._weapons_reordered)
             col.addWidget(self.weapons_tree, 3)
         else:
             col.addWidget(self._build_allocation(), 3)
@@ -512,9 +518,7 @@ class ArmyPanel(Panel):
         self.note.setText("\n".join(notes))
         self.note.setVisible(bool(notes))
         if self.role == "attacker":
-            self._loads = weapon_loads(u)
-            for a in attached:
-                self._loads += weapon_loads(a)
+            self._loads = self._listed_loads()
             self._default_checks()
             self.refresh_weapons()
         else:
@@ -526,6 +530,31 @@ class ArmyPanel(Panel):
             show_unit_abilities(self.win, self.win.ctx.rules, [self.unit] + self.attached)
 
     # ---------------- weapons (attacker only) ----------------
+    def _listed_loads(self) -> list[WeaponLoad]:
+        """The unit's weapons, then its attached characters', in the datasheets' order."""
+        loads = weapon_loads(self.unit)
+        for a in self.attached:
+            loads += weapon_loads(a)
+        return loads
+
+    def _reset_weapon_order(self):
+        listed = self._listed_loads()
+        order = [(ld.source, ld.weapon.name) for ld in listed]
+        self._loads.sort(key=lambda ld: order.index((ld.source, ld.weapon.name)))
+        self.refresh_weapons()
+        self.win.schedule()
+
+    def _weapons_reordered(self):
+        """A row was dragged to another place: this phase's weapons fire in the table's order."""
+        loads = self.phase_loads()
+        rows = [k for k in self.weapons_tree.keys() if k is not None]
+        if sorted(rows) == list(range(len(loads))):
+            moved = iter([loads[i] for i in rows])
+            phase = {id(ld) for ld in loads}
+            self._loads = [next(moved) if id(ld) in phase else ld for ld in self._loads]
+        self.refresh_weapons()
+        self.win.schedule()
+
     def _default_checks(self):
         """Select every weapon, but only the first profile of multi-profile weapons."""
         self.checked = {}

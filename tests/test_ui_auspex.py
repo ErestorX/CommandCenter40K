@@ -139,6 +139,21 @@ class AuspexTest(unittest.TestCase):
         right._reset_order()
         self.assertEqual(right.order_keys, keys)
 
+    def test_firing_order(self):
+        win, left = self.win, self.win.left
+        loads = left.phase_loads()
+        if len(loads) < 2:
+            self.skipTest("the fixture's attacker has a single weapon in this phase")
+        listed = [ld.weapon.name for ld in loads]
+        left.weapons_tree.move_row(len(loads) - 1, 0)             # as a drag to the top would
+        self.assertEqual([ld.weapon.name for ld in left.phase_loads()], [listed[-1]] + listed[:-1])
+        self.assertEqual(left.weapons_tree.keys(), list(range(len(loads))))       # rows numbered again
+        on = [ld.weapon.name for ld in left.selected_loads()]
+        self.assertTrue(self.again())
+        self.assertEqual([w.name for w in win.results.result.weapons], on)     # fired, and shown, in that order
+        left._reset_weapon_order()
+        self.assertEqual([ld.weapon.name for ld in left.phase_loads()], listed)
+
     def test_swap(self):
         win = self.win
         before = (win.left.unit.label, win.right.unit.label)

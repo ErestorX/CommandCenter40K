@@ -6,6 +6,7 @@ Rules applied (11th edition):
 - Benefit of Cover worsens the Ballistic Skill of ranged attacks by 1 (2+ becomes 3+);
   it does nothing against [IGNORES COVER], [TORRENT] or melee attacks.
 - A unit uses the Toughness held by the majority of its non-CHARACTER models (ties: higher value).
+- Weapons are resolved one after another, in the order given (the attacker's firing order).
 - The defender chooses the allocation order (Target.model_order). A [PRECISION] attack goes to one
   chosen CHARACTER model first (Target.precision_pos), if it is still alive.
 - Save rolls for one weapon's attacks are rolled together and resolved from the lowest result to
