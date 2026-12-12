@@ -30,7 +30,7 @@ if TYPE_CHECKING:
     from command_center.ui.app import App
 
 # Tools not yet moved onto UWUr's lists (docs/uwur-migration.md): their buttons stay off on this branch
-NOT_MIGRATED = {"optimizer", "holomap"}
+NOT_MIGRATED = {"holomap"}
 NOT_MIGRATED_TIP = "Being moved onto UWUr: not available yet on this branch."
 
 DEMO_TAG = "[DEMO]"

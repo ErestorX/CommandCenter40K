@@ -81,7 +81,7 @@ class BundledListsTest(unittest.TestCase):
         import json
 
         from command_center import config
-        lists = {p.name for p in config.LISTS_DIR.glob("*.txt")}
+        lists = {p.name for p in config.LISTS_DIR.glob("*.json")}        # lists from NewRecruit links
         if not config.DEMO_USER_DATA_DIR.is_dir() or not lists:
             self.skipTest("no demonstration data here")
         plans = json.loads((config.DEMO_USER_DATA_DIR / "army_plans.json").read_text(encoding="utf-8"))

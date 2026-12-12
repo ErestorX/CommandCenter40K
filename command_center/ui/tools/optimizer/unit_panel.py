@@ -1,67 +1,51 @@
 """One side of the Engagement Optimizer: an army list with include toggles, the selected unit's details, and
-its tests (packages of modifiers applied together)."""
+its tests: selections among what UWUr offers the unit in its matchups (board states, optional rules, rule
+choices, stratagems; and for an attacker, the distance and the phases)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
-from command_center.analysis.plan import (ATTACKER, DEFAULT, NONE, TestPackage, UnitPlan, all_loads, default_on,
-                                          resolve_attached, test_count, weapon_key)
-from command_center.analysis.variants import (ATTACKER_VARIANTS, DEFENDER_VARIANTS, PHASE_LABEL, PHASES, package_label,
-                                              split, toggle, with_value)
-from command_center.lists import ArmyList, ListUnit, target_for
+from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, weapon_key,
+                                          weapon_on)
+from command_center.lists.store import SavedList
+from command_center.rules_text import ability_label
+from command_center.ui.options import OptionsBox
 from command_center.ui.theme import C
-from command_center.ui.views.rules import show_army_rules, show_unit_abilities
+from command_center.ui.tools.auspex.army_panel import ArmyPanel, faction_name
+from command_center.ui.views.rules import show_list_rules, show_unit_rules
 from command_center.ui.widgets import Combo, EyeButton, Panel, Table, Tick, button, label
 
 if TYPE_CHECKING:
     from command_center.ui.tools.optimizer.window import OptimizerWindow
 
-ON, OFF = "✓", "·"
-VALUE = 2                       # the column of the modifiers table that holds a modifier's value
-
-
-class ValueEditor(Combo):
-    """The drop-down put over a modifier's value cell: pick a value or type one. Return or a pick takes
-    it, Escape leaves the value as it was, and so does clicking elsewhere after typing nothing new."""
-
-    def __init__(self, panel: "UnitPlanPanel", key: str):
-        super().__init__()
-        self.panel, self.key = panel, key
-
-    def keyPressEvent(self, event):
-        if event.key() == Qt.Key_Escape:
-            self.panel.close_editor(keep=False)
-        else:
-            super().keyPressEvent(event)
-
-    def focusOutEvent(self, event):
-        super().focusOutEvent(event)
-        if event.reason() != Qt.PopupFocusReason:              # not its own list opening
-            self.panel.close_editor()
+ON = "✓"
 
 
 class UnitPlanPanel(Panel):
-    def __init__(self, win: "OptimizerWindow", army: ArmyList, role: str):
+    def __init__(self, win: "OptimizerWindow", army: SavedList, role: str):
         super().__init__()
         self.win, self.army, self.role = win, army, role
-        self.wd = win.ctx.wd
+        self.engine = win.ctx.engine
         self.store = win.store
-        self.unit: ListUnit | None = None
+        self.index: int | None = None
+        self.points: dict[int, int] = {}
+        self.buildable: set[int] = set()
         attacker = role == ATTACKER
 
         col = QVBoxLayout(self)
         col.setContentsMargins(10, 10, 10, 10)
         col.setSpacing(0)
         col.addWidget(label("ATTACKERS" if attacker else "DEFENDERS", "att" if attacker else "def"))
-        col.addWidget(label(army.faction, "h2"))
+        col.addWidget(label(faction_name(self.engine, army), "h2"))
         head = QHBoxLayout()
-        sub = f"{army.path.stem}  ·  {army.points} pts" + (f"  ·  {army.detachment}" if army.detachment else "")
+        sub = "  ·  ".join(x for x in (army.name, f"{army.spec.points} pts" if army.spec.points else "",
+                                       ", ".join(army.spec.detachments)) if x)
         head.addWidget(label(sub, "muted", wrap=True), 1)
-        head.addWidget(EyeButton(lambda: show_army_rules(self.win, self.win.ctx.rules, self.army),
-                                 "Army rules, detachment and stratagems"), 0, Qt.AlignTop)
+        head.addWidget(EyeButton(lambda: show_list_rules(self.win, self.engine, self.army),
+                                 "Army rules, detachments and stratagems"), 0, Qt.AlignTop)
         col.addLayout(head)
         col.addSpacing(4)
 
@@ -75,9 +59,14 @@ class UnitPlanPanel(Panel):
 
         self.units_tree = Table([("on", "✓"), ("unit", "Unit"), ("pts", "Pts"), ("tests", "Tests")], [30, -200, 46, 46],
                                 rows=5)
-        for u in army.units:
-            self.units_tree.add_row(("", "", "", ""), key=u.uid)
-            self._refresh_row(u)
+        for i in range(len(army.units)):
+            try:
+                self.points[i] = self.engine.build(army.side(i), army.spec.selections).points
+                self.buildable.add(i)
+            except ValueError:
+                self.points[i] = 0
+            self.units_tree.add_row(("", "", "", ""), key=i)
+            self._refresh_row(i)
         self.units_tree.itemClicked.connect(self._on_units_click)
         self.units_tree.itemSelectionChanged.connect(self._on_select)
         col.addWidget(self.units_tree, 2)
@@ -88,27 +77,26 @@ class UnitPlanPanel(Panel):
         self._build_unit_tab(attacker)
         self._build_tests_tab(attacker)
 
-        first = next((u for u in army.units if u.datasheet), None)
-        if first:
-            self.units_tree.select(first.uid)
+        first = next((i for i in range(len(army.units)) if i in self.buildable), None)
+        if first is not None:
+            self.units_tree.select(first)
             self._on_select()
 
     # ------------------------------------------------------------------ units list
-    def plan(self, u: ListUnit) -> UnitPlan:
-        return self.store.get(self.army, self.role, u)
+    def plan(self, i: int) -> UnitPlan:
+        return self.store.get(self.army, self.role, self.army.labels[i])
 
-    def _refresh_row(self, u: ListUnit):
-        p = self.plan(u)
-        name = ("★ " if u.is_character else "") + u.label + ("" if u.datasheet else "  (no datasheet)")
-        self.units_tree.set_row(u.uid, (ON if p.included else "", name, u.points, test_count(self.role, p)),
+    def _refresh_row(self, i: int):
+        p = self.plan(i)
+        name = self.army.labels[i] + ("" if i in self.buildable else "  (can't be built)")
+        self.units_tree.set_row(i, (ON if p.included else "", name, self.points[i], test_count(self.role, p)),
                                 None if p.included else C["dim"])
 
     def _include_all(self, on: bool):
-        for u in self.army.units:
-            if u.datasheet:
-                self.plan(u).set_included(on, self.role)
-                self._refresh_row(u)
-        if self.unit:
+        for i in self.buildable:
+            self.plan(i).set_included(on, self.role)
+            self._refresh_row(i)
+        if self.index is not None:
             self._refresh_tests()
         self.win.plans_changed()
 
@@ -116,27 +104,25 @@ class UnitPlanPanel(Panel):
         if column == 0:
             self.toggle_unit(item.data(0, Qt.UserRole))
 
-    def toggle_unit(self, uid: int):
+    def toggle_unit(self, i: int):
         """Include a unit in the tests, or take it out (with its tests)."""
-        u = self.army.unit(uid)
-        if not u.datasheet:
+        if i not in self.buildable:
             return
-        p = self.plan(u)
+        p = self.plan(i)
         p.set_included(not p.included, self.role)
-        self._refresh_row(u)
-        if u is self.unit:
+        self._refresh_row(i)
+        if i == self.index:
             self._refresh_tests()
         self.win.plans_changed()
 
-    def selected_units(self) -> list[ListUnit]:
-        return [u for u in self.army.units if u.datasheet and self.plan(u).included]
+    def selected_units(self) -> list[int]:
+        return [i for i in sorted(self.buildable) if self.plan(i).included]
 
     def _on_select(self):
-        uid = self.units_tree.selected_key()
-        if uid is None:
+        i = self.units_tree.selected_key()
+        if i is None or i not in self.buildable:
             return
-        self.close_editor()
-        self.unit = self.army.unit(uid)
+        self.index = i
         self._load_unit()
 
     # ------------------------------------------------------------------ unit tab
@@ -146,22 +132,10 @@ class UnitPlanPanel(Panel):
         col = QVBoxLayout(tab)
         col.setContentsMargins(6, 6, 6, 6)
         col.setSpacing(0)
-        grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
-        grid.setVerticalSpacing(2)
-        grid.setColumnStretch(1, 1)
-        self.attach_boxes: dict[str, Combo] = {}
-        for r, kind in enumerate(("leader", "support")):
-            grid.addWidget(label(kind.title()), r, 0)
-            cb = self.attach_boxes[kind] = Combo()
-            cb.activated.connect(lambda _i, kind=kind: self._on_attach(kind))
-            grid.addWidget(cb, r, 1)
-        col.addLayout(grid)
-        col.addSpacing(6)
         mh = QHBoxLayout()
         mh.setSpacing(4)
         mh.addWidget(label("Models", "muted"))
-        mh.addWidget(EyeButton(self._show_abilities, "Abilities of every model in the unit"))
+        mh.addWidget(EyeButton(self._show_rules, "Abilities of every model in the unit"))
         mh.addStretch(1)
         col.addLayout(mh)
         col.addSpacing(2)
@@ -170,91 +144,85 @@ class UnitPlanPanel(Panel):
         col.addWidget(self.models_tree)
         col.addSpacing(4)
         if attacker:
-            col.addWidget(label("Weapons (click to include / exclude)", "muted"))
-            self.weapons_tree = Table([("on", "✓"), ("ph", "Phase"), ("n", "#"), ("w", "Weapon"), ("a", "A"), ("sk", "Sk"),
-                                       ("s", "S"), ("ap", "AP"), ("d", "D"), ("kw", "Abilities")],
-                                      [24, 52, 26, -120, 38, 32, 28, 30, 44, -90], rows=4)
+            col.addWidget(label("Weapons (click to include / exclude; profiles of one weapon are exclusive)", "muted",
+                                wrap=True))
+            self.weapons_tree = Table([("on", "✓"), ("ph", "Phase"), ("n", "#"), ("w", "Weapon"), ("r", "Range"),
+                                       ("a", "A"), ("sk", "Sk"), ("s", "S"), ("ap", "AP"), ("d", "D"), ("kw", "Abilities")],
+                                      [24, 52, 26, -120, 40, 38, 32, 28, 30, 44, -90], rows=4)
             self.weapons_tree.itemClicked.connect(lambda item, _col: self.toggle_weapon(item.data(0, Qt.UserRole)))
             col.addWidget(self.weapons_tree, 1)
         else:
             col.addStretch(1)
 
-    def _attached(self) -> list[ListUnit]:
-        return resolve_attached(self.army, self.unit, self.plan(self.unit), self.wd) if self.unit else []
+    def side(self):
+        return self.army.side(self.index)
+
+    def built(self):
+        return self.engine.build(self.side(), self.army.spec.selections)
 
     def _load_unit(self):
-        u, p = self.unit, self.plan(self.unit)
-        for kind in ("leader", "support"):
-            opts = self.army.attach_options(u, self.wd, support=kind == "support")
-            default = self.army.default_attached(u, self.wd, support=kind == "support")
-            default_label = f"{DEFAULT[:-1]}: {default.label})" if default else f"{DEFAULT[:-1]}: none)"
-            box = self.attach_boxes[kind]
-            box.clear()
-            box.addItems([default_label, NONE] + [o.label for o in opts])
-            box.setEnabled(bool(opts))
-            choice = getattr(p, kind)
-            box.setCurrentText(default_label if choice == DEFAULT else choice)
-        self._refresh_details()
-        self._refresh_tests()
-
-    def _on_attach(self, kind: str):
-        v = self.attach_boxes[kind].currentText()
-        setattr(self.plan(self.unit), kind, DEFAULT if v.startswith(DEFAULT[:-1]) else v)
-        self._refresh_details()
-        self.win.plans_changed()
-
-    def _refresh_details(self):
-        u = self.unit
-        attached = self._attached()
-        t = target_for(u, attached)
+        built = self.built()
+        rows: dict[tuple[str, str], list] = {}
+        for m in built.unit.models:
+            key = (m.component, m.name.split("#")[0])
+            if key in rows:
+                rows[key][1] += 1
+            else:
+                rows[key] = [m, 1]
         self.models_tree.clear_rows()
-        self.models_tree.set_rows(min(5, max(3, len(t.groups))))
-        for g in t.groups:
-            pr = g.profile
-            self.models_tree.add_row((("★ " if g.character else "") + g.label, g.count, pr.T, f"{pr.Sv}+",
-                                      f"{pr.inv}++" if pr.inv else "–", pr.W))
+        self.models_tree.set_rows(min(5, max(3, len(rows))))
+        for (_, kind), (m, n) in rows.items():
+            inv = m.stat("InSv")
+            self.models_tree.add_row((("★ " if m.is_character else "") + kind, n, m.stat("T"), f'{m.stat("Sv")}+',
+                                      f"{inv}++" if inv else "–", m.stat("W")),
+                                     color=C["def"] if m.is_character else None)
         if self.role == ATTACKER:
             self._refresh_weapons()
+        self.options.show_options(self.win.unit_options(self.role, self.index))
+        self._refresh_tests()
+
+    def _show_rules(self):
+        if self.index is not None:
+            show_unit_rules(self.win, self.engine, self.side(), self.army.labels[self.index])
 
     # ------------------------------------------------------------------ weapons (attacker)
-    def _weapon_rows(self):
-        loads = all_loads(self.unit, self._attached())
-        on = default_on(loads)
-        on.update({k: v for k, v in self.plan(self.unit).weapons.items() if k in on})
-        loads.sort(key=lambda ld: ld.weapon.melee)            # shooting first
-        return loads, on
+    def weapon_rows(self) -> list[tuple[str, object, str]]:
+        """(phase, uwur WeaponChoice, profile) per row: shooting first."""
+        return [(ph, w, p) for ph in PHASES for w in self.win.weapons(self.army, self.index, ph) for p in w.profiles]
+
+    def _profile(self, built, weapon: str, profile: str):
+        for m in built.unit.models:
+            for w in m.weapons:
+                if w.name == weapon:
+                    return next((p for p in w.profiles if p.name == profile), None)
+        return None
 
     def _refresh_weapons(self):
         t = self.weapons_tree
         t.clear_rows()
-        loads, on = self._weapon_rows()
-        for i, ld in enumerate(loads):
-            w, k = ld.weapon, weapon_key(ld)
-            name = w.name + (f"  [{ld.source}]" if ld.source != self.unit.label else "")
-            t.add_row((ON if on[k] else "", "Fight" if w.melee else "Shoot", ld.count, name, str(w.A),
-                       f"{w.skill}+" if w.skill else "N/A", w.S, f"-{w.AP}" if w.AP else "0", str(w.D),
-                       ", ".join(w.keywords.tags())), key=i, color=None if on[k] else C["dim"])
+        plan, built = self.plan(self.index), self.built()
+        for i, (ph, w, prof) in enumerate(self.weapon_rows()):
+            on = weapon_on(plan, ph, w, prof)
+            p = self._profile(built, w.name, prof)
+            if p is None:
+                continue
+            t.add_row((ON if on else "", "Shoot" if ph == "shooting" else "Fight", w.count, prof,
+                       "Melee" if p.range is None else f'{p.range}"', str(p.A), f"{p.skill}+" if p.skill else "N/A",
+                       p.S, str(p.AP), str(p.D), ", ".join(ability_label(a) for a in p.abilities)),
+                      key=i, color=None if on else C["dim"])
 
     def toggle_weapon(self, row: int):
-        """Include or exclude the weapon on a row of the table."""
-        if row is None or not self.unit:
+        """Include or exclude the weapon on a row of the table (its other profiles go off)."""
+        if row is None or self.index is None:
             return
-        loads, on = self._weapon_rows()
-        ld = loads[row]
-        k = weapon_key(ld)
-        p = self.plan(self.unit)
-        p.weapons[k] = not on[k]
-        if p.weapons[k]:        # alternative profiles of one weapon are exclusive
-            for o in loads:
-                if (o is not ld and o.source == ld.source and o.weapon.melee == ld.weapon.melee
-                        and o.weapon.base_name == ld.weapon.base_name):
-                    p.weapons[weapon_key(o)] = False
+        ph, w, prof = self.weapon_rows()[row]
+        plan = self.plan(self.index)
+        on = not weapon_on(plan, ph, w, prof)
+        for p in w.profiles:
+            plan.weapons[weapon_key(ph, w.name, p)] = False
+        plan.weapons[weapon_key(ph, w.name, prof)] = on
         self._refresh_weapons()
         self.win.plans_changed()
-
-    def _show_abilities(self):
-        if self.unit:
-            show_unit_abilities(self.win, self.win.ctx.rules, [self.unit] + self._attached())
 
     # ------------------------------------------------------------------ tests tab
     def _build_tests_tab(self, attacker: bool):
@@ -263,35 +231,40 @@ class UnitPlanPanel(Panel):
         col = QVBoxLayout(tab)
         col.setContentsMargins(6, 6, 6, 6)
         col.setSpacing(0)
-        self.catalogue = ATTACKER_VARIANTS if attacker else DEFENDER_VARIANTS
-        self.draft: list[str] = []            # modifiers ticked for the next test (kept across units)
-        # the value each modifier that takes one would be ticked with (kept across units)
-        self.values: dict[str, str] = {k: v.param.default for k, v in self.catalogue.items() if v.param}
-        self._editor: ValueEditor | None = None
-        col.addWidget(label("Tick modifiers, then Add test: they are applied together, as one test. "
-                            "Click a value to pick or type another. Unticking the unit deletes its tests.", "muted", wrap=True))
+        col.addWidget(label("Tick what the test is, then Add test: it is all used together. These are what UWUr "
+                            "offers this unit against the other list's. Unticking the unit deletes its tests.",
+                            "muted", wrap=True))
         col.addSpacing(4)
-        self.mods_tree = Table([("on", "✓"), ("mod", "Modifier"), ("value", "Value ▾"), ("note", "")], [30, -150, 70, 86],
-                               rows=5, selectable=False)
-        self.mods_tree.itemClicked.connect(self._on_mods_click)
-        group = None
-        for v in self.catalogue.values():
-            if v.group != group:
-                group = v.group
-                self.mods_tree.add_row(("", group.upper(), "", ""), key=f"g:{group}", color=C["muted"])
-            note = "" if set(v.phases) == set(PHASES) else f"{PHASE_LABEL[v.phases[0]].lower()} only"
-            self.mods_tree.add_row((OFF, v.name, self.values.get(v.key, ""), note), key=f"v:{v.key}")
-        col.addWidget(self.mods_tree, 3)
+        self.options = OptionsBox(self.role)
+        self.options.changed.connect(lambda _key: self._refresh_draft())
+        col.addWidget(self.options, 3)
         col.addSpacing(4)
 
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
         self.phase_ticks: dict[str, Tick] = {}
-        if attacker:
+        self._range_box: Combo | None = None
+        if attacker:                            # a row of its own: the buttons keep their room
+            row = QHBoxLayout()
+            row.setSpacing(8)
+            row.addWidget(label("Distance"))
+            rng = self._range_box = Combo()
+            rng.addItems(ArmyPanel.RANGES)
+            rng.setEditable(True)
+            rng.setInsertPolicy(Combo.NoInsert)
+            rng.setMinimumContentsLength(4)
+            rng.setToolTip("Inches to the target. ∞: in range, but within no half range or \"within X\" band.")
+            rng.editTextChanged.connect(lambda _text: self._refresh_draft())
+            row.addWidget(rng)
+            row.addSpacing(8)
+            row.addWidget(label("Runs in"))
             for ph in PHASES:
                 tick = self.phase_ticks[ph] = Tick(PHASE_LABEL[ph])
                 tick.setChecked(True)
-                bar.addWidget(tick)
+                row.addWidget(tick)
+            row.addStretch(1)
+            col.addLayout(row)
+            col.addSpacing(4)
+        bar = QHBoxLayout()
+        bar.setSpacing(8)
         bar.addStretch(1)
         bar.addWidget(button("Clear", self._clear_draft))
         bar.addWidget(button("Add test", self.add_test, "accent"))
@@ -301,98 +274,50 @@ class UnitPlanPanel(Panel):
         col.addWidget(self.draft_label)
         col.addSpacing(6)
 
-        col.addWidget(label("Tests for this unit (click ✕ to delete)", "muted"))
+        col.addWidget(label("Tests for this unit (click one to tick it again above, ✕ to delete it)", "muted"))
         col.addSpacing(2)
-        cols = ([("ph", "Phase")] if attacker else []) + [("mods", "Modifiers"), ("x", "")]
+        cols = ([("ph", "Phase")] if attacker else []) + [("test", "Test"), ("x", "")]
         widths = ([70] if attacker else []) + [-240, 28]
         self.tests_tree = Table(cols, widths, rows=3, selectable=False)
         self.tests_tree.itemClicked.connect(self._on_tests_click)
         col.addWidget(self.tests_tree, 2)
         self._refresh_draft()
 
-    def _on_mods_click(self, item, column: int):
-        row = item.data(0, Qt.UserRole)
-        self.close_editor()
-        if not row.startswith("v:"):
-            return
-        v = self.catalogue[row[2:]]
-        if v.param and column == VALUE:
-            self.edit_value(v.key)
-        else:
-            self.toggle_mod(v.key)
-
-    def toggle_mod(self, key: str):
-        """Tick a modifier for the next test, or untick it."""
-        v = self.catalogue[key]
-        self.draft = toggle(self.draft, v.mod(self.values.get(v.key, "")), self.catalogue)
-        self._refresh_draft()
-
-    def edit_value(self, key: str) -> ValueEditor:
-        """A drop-down over the modifier's value cell: pick a value or type one."""
-        param = self.catalogue[key].param
-        cb = self._editor = ValueEditor(self, key)
-        cb.addItems(param.choices)
-        typed = param.kind != "choice"
-        cb.setEditable(typed)
-        cb.setCurrentText(self.values[key])
-        cb.activated.connect(lambda _i: self.close_editor())
-        self.mods_tree.setItemWidget(self.mods_tree.row(f"v:{key}"), VALUE, cb)
-        cb.setFocus()
-        if typed:
-            cb.lineEdit().returnPressed.connect(self.close_editor)
-            cb.lineEdit().selectAll()
-        else:
-            cb.showPopup()
-        return cb
-
-    def close_editor(self, keep: bool = True):
-        """Take the edited value (one the modifier can't read is dropped), and tick its modifier."""
-        cb, self._editor = self._editor, None
-        if cb is None:
-            return
-        key, text = cb.key, cb.currentText()
-        self.mods_tree.removeItemWidget(self.mods_tree.row(f"v:{key}"), VALUE)
-        cb.deleteLater()
-        if keep:
-            self.set_value(key, text)
-
-    def set_value(self, key: str, text: str) -> bool:
-        """Give a modifier its value and tick it for the next test. False for a value it can't take."""
+    def distance(self) -> float | None:
+        if self._range_box is None:
+            return None
         try:
-            mod = self.catalogue[key].mod(text)
+            return ArmyPanel.parse_range(self._range_box.currentText())
         except ValueError:
-            return False
-        self.values[key] = split(mod)[1]
-        self.mods_tree.set_cell(f"v:{key}", VALUE, self.values[key])
-        ticked = {split(m)[0] for m in self.draft}
-        self.draft = with_value(self.draft, mod) if key in ticked else toggle(self.draft, mod, self.catalogue)
-        self._refresh_draft()
-        return True
+            return None
+
+    def draft(self) -> TestPackage:
+        """The test as ticked."""
+        o = self.options
+        phases = [ph for ph, tick in self.phase_ticks.items() if tick.isChecked()]
+        return TestPackage(o.flags(), o.activated(), o.stratagems(), o.selections(), self.distance(), phases)
 
     def _clear_draft(self):
-        self.close_editor(keep=False)
-        self.draft = []
+        self.options.set_selected()
+        if self._range_box is not None:
+            self._range_box.setCurrentIndex(0)
         self._refresh_draft()
 
     def _refresh_draft(self, message: str = ""):
-        ticked = {split(m)[0] for m in self.draft}
-        for k in self.catalogue:
-            self.mods_tree.set_cell(f"v:{k}", 0, ON if k in ticked else OFF)
-        self.draft_label.setText(message or f"Next test: {package_label(self.draft, self.catalogue)}")
+        self.draft_label.setText(message or f"Next test: {self.draft().label()}")
 
     def add_test(self):
-        """The ticked modifiers become a test of the selected unit (which is then included)."""
-        self.close_editor()
-        if not self.unit or not self.unit.datasheet:
+        """What is ticked becomes a test of the selected unit (which is then included)."""
+        if self.index is None:
             return
-        phases = [ph for ph, tick in self.phase_ticks.items() if tick.isChecked()]
-        if self.role == ATTACKER and not phases:
+        pkg = self.draft()
+        if self.role == ATTACKER and not pkg.phases:
             self._refresh_draft("Tick Shooting and/or Fight first.")
             return
-        p = self.plan(self.unit)
+        p = self.plan(self.index)
         if not p.included:
             p.set_included(True, self.role)
-        if not p.add_test(TestPackage(list(self.draft), phases)):
+        if not p.add_test(pkg):
             self._refresh_draft("This unit already has that test.")
             return
         self._tests_changed()
@@ -403,21 +328,35 @@ class UnitPlanPanel(Panel):
     def _refresh_tests(self):
         t = self.tests_tree
         t.clear_rows()
-        for i, pkg in enumerate(self.plan(self.unit).tests):
-            text = package_label(pkg.mods, self.catalogue)
-            t.add_row(((self._phases_text(pkg),) if self.role == ATTACKER else ()) + (text, "✕"), key=i)
+        if self.index is None:
+            return
+        for i, pkg in enumerate(self.plan(self.index).tests):
+            t.add_row(((self._phases_text(pkg),) if self.role == ATTACKER else ()) + (pkg.label(), "✕"), key=i)
 
     def _on_tests_click(self, item, column: int):
+        row = item.data(0, Qt.UserRole)
         if column == self.tests_tree.columnCount() - 1:
-            self.delete_test(item.data(0, Qt.UserRole))
+            self.delete_test(row)
+        else:
+            self.load_test(row)
+
+    def load_test(self, row: int):
+        """Tick a saved test's selections again, to make another from it."""
+        pkg = self.plan(self.index).tests[row]
+        self.options.set_selected(pkg.flags, pkg.rules, pkg.stratagems, pkg.choices)
+        if self._range_box is not None:
+            self._range_box.setEditText(ArmyPanel.RANGE_ANY if pkg.distance is None else f'{pkg.distance:g}"')
+        for ph, tick in self.phase_ticks.items():
+            tick.setChecked(ph in pkg.phases)
+        self._refresh_draft()
 
     def delete_test(self, row: int):
-        if self.unit:
-            del self.plan(self.unit).tests[row]
+        if self.index is not None:
+            del self.plan(self.index).tests[row]
             self._tests_changed()
 
     def _tests_changed(self):
         self._refresh_tests()
-        self._refresh_row(self.unit)
+        self._refresh_row(self.index)
         self._refresh_draft()
         self.win.plans_changed()

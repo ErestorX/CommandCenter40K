@@ -1,5 +1,5 @@
 """Engagement Optimizer: pit every selected attacking unit against every selected defending unit, over each
-unit's own list of tests (packages of modifiers), then explore the results."""
+unit's own list of tests (selections among what UWUr offers it), then explore the results."""
 from __future__ import annotations
 
 import time
@@ -8,10 +8,10 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout
 
-from command_center.analysis.plan import (ATTACKER, DEFENDER, PlanStore, active_loads, defender_target, display_name,
-                                          resolve_attached, unit_points)
+from command_center.analysis.plan import ATTACKER, DEFENDER, PHASES, PlanStore, active_weapons, offered_keys
 from command_center.analysis.sweep import AttackerSpec, DefenderSpec, build_cases, default_workers, run_sweep
-from command_center.analysis.variants import PHASES
+from command_center.lists.store import SavedList
+from command_center.ui.options import merge_options
 from command_center.ui.registry import Selection, register_tool
 from command_center.ui.tools.optimizer.unit_panel import UnitPlanPanel
 from command_center.ui.toolwindow import ToolWindow
@@ -21,7 +21,7 @@ from command_center.ui.worker import Task
 if TYPE_CHECKING:
     from command_center.ui.app import App
 
-TRIALS = {"2,000 (fast)": 2_000, "5,000": 5_000, "10,000": 10_000, "20,000 (precise)": 20_000}
+TRIALS = {"1,000 (fast)": 1_000, "2,000": 2_000, "5,000": 5_000, "10,000 (precise)": 10_000}
 SAVE_DELAY = 400            # ms after the last change before the plans are saved
 
 
@@ -40,6 +40,8 @@ class OptimizerWindow(ToolWindow):
         self._n_cases = 0
         self.results = None
         self.result_windows: list = []
+        self._options: dict[tuple, object] = {}        # (role, unit, phase) -> what UWUr offers it
+        self._weapons: dict[tuple, list] = {}
 
         body = QHBoxLayout(self)
         body.setContentsMargins(8, 8, 8, 8)
@@ -65,8 +67,8 @@ class OptimizerWindow(ToolWindow):
         col.addSpacing(10)
         col.addWidget(label("Engagement Optimizer", "h2"))
         col.addWidget(label("Every ticked attacker is tested against every ticked defender: each attacker test "
-                            "(in each of its phases) against each defender test. A test applies all of its "
-                            "modifiers together.", "muted", wrap=True))
+                            "(in each of its phases) against each defender test, as UWUr plays them. A test uses "
+                            "all it selects together.", "muted", wrap=True))
         col.addSpacing(10)
         self.summary = label("", wrap=True)
         col.addWidget(self.summary)
@@ -83,7 +85,7 @@ class OptimizerWindow(ToolWindow):
         opts.addWidget(label("Trials per test"), 0, 0)
         self.trials_box = Combo()
         self.trials_box.addItems(list(TRIALS))
-        self.trials_box.setCurrentText("5,000")
+        self.trials_box.setCurrentText("2,000")
         opts.addWidget(self.trials_box, 0, 1)
         opts.addWidget(label("CPU workers"), 1, 0)
         self.workers_box = QSpinBox()
@@ -126,27 +128,56 @@ class OptimizerWindow(ToolWindow):
         for a in atts:
             t.add_row(("Attacker", a.name, sum(len(v) for v in a.tests.values())))
         for d in defs:
-            t.add_row(("Defender", d.name, len(d.tests)))
+            t.add_row(("Defender", d.name, len(d.tests[PHASES[0]])))
         if not self._running:
             self.run_btn.setEnabled(bool(n))
         self._n_cases = n
 
+    # ------------------------------------------------------------------ what UWUr offers
+    def unit_options(self, role: str, index: int, phase: str | None = None):
+        """What UWUr offers a unit in its matchups against the other list's units (all of them: its tests are
+        made before its opponents are chosen), in a phase or in either."""
+        if phase is None:
+            return merge_options([o for ph in PHASES if (o := self.unit_options(role, index, ph))])
+        key = (role, index, phase)
+        if key not in self._options:
+            engine = self.ctx.engine
+            mine, others = (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
+            found = []
+            for j in range(len(others.units)):
+                pair = (mine.side(index), others.side(j)) if role == ATTACKER else (others.side(j), mine.side(index))
+                try:
+                    found.append(engine.options(*pair, phase))
+                except ValueError:
+                    continue
+            self._options[key] = merge_options(found)
+        return self._options[key]
+
+    def weapons(self, army: SavedList, index: int, phase: str) -> list:
+        """The unit's weapons in a phase (uwur WeaponChoice), in UWUr's order."""
+        key = (army.path, index, phase)
+        if key not in self._weapons:
+            try:
+                self._weapons[key] = self.ctx.engine.weapons(army.side(index), phase)
+            except ValueError:
+                self._weapons[key] = []
+        return self._weapons[key]
+
     def build_specs(self) -> tuple[list[AttackerSpec], list[DefenderSpec]]:
-        wd = self.ctx.wd
         atts: list[AttackerSpec] = []
-        for u in self.left.selected_units():
-            p = self.left.plan(u)
-            attached = resolve_attached(self.left.army, u, p, wd)
-            tests = {ph: [tuple(t.mods) for t in p.tests if ph in t.phases] for ph in PHASES}
+        for i in self.left.selected_units():
+            army, p = self.left.army, self.left.plan(i)
+            tests = {ph: [t.within(offered_keys(self.unit_options(ATTACKER, i, ph), ATTACKER))
+                          for t in p.tests if ph in t.phases] for ph in PHASES}
             tests = {ph: pkgs for ph, pkgs in tests.items() if pkgs}
-            atts.append(AttackerSpec(display_name(u, attached), unit_points(u, attached),
-                                     {ph: active_loads(u, attached, p, ph) for ph in tests}, tests))
+            weapons = {ph: active_weapons(self.weapons(army, i, ph), p, ph) for ph in tests}
+            atts.append(AttackerSpec(army.labels[i], self.left.points[i], army.side(i).to_dict(), weapons, tests))
         defs: list[DefenderSpec] = []
-        for u in self.right.selected_units():
-            p = self.right.plan(u)
-            attached = resolve_attached(self.right.army, u, p, wd)
-            defs.append(DefenderSpec(display_name(u, attached), unit_points(u, attached),
-                                     defender_target(u, attached), [tuple(t.mods) for t in p.tests]))
+        for i in self.right.selected_units():
+            army, p = self.right.army, self.right.plan(i)
+            tests = {ph: [t.within(offered_keys(self.unit_options(DEFENDER, i, ph), DEFENDER)) for t in p.tests]
+                     for ph in PHASES}
+            defs.append(DefenderSpec(army.labels[i], self.right.points[i], army.side(i).to_dict(), tests))
         return atts, defs
 
     # ------------------------------------------------------------------ running
@@ -157,7 +188,7 @@ class OptimizerWindow(ToolWindow):
         cases = build_cases(atts, defs)
         if not cases:
             return
-        self._trials = trials = TRIALS.get(self.trials_box.currentText(), 5_000)
+        self._trials = trials = TRIALS.get(self.trials_box.currentText(), 2_000)
         workers = max(1, self.workers_box.value())
         self._running, self._cancel = True, False
         self.run_btn.setEnabled(False)
@@ -169,8 +200,14 @@ class OptimizerWindow(ToolWindow):
         self._t0 = time.perf_counter()
         task = Task(lambda: None)
 
+        ctx = self.ctx
+
         def work():         # another thread: the window only hears of it through the task's signals
-            return run_sweep(cases, trials, workers, lambda done, total: task.step.emit(done), lambda: self._cancel)
+            step, cancelled = (lambda done, total: task.step.emit(done)), (lambda: self._cancel)
+            if workers > 1:                 # worker processes, each with an engine of its own
+                return run_sweep(cases, trials, workers, step, cancelled)
+            with ctx.sim_lock:
+                return run_sweep(cases, trials, 1, step, cancelled, ctx.sim_engine)
         task.work = work
         task.step.connect(self._progressed)
         task.done.connect(self._finished)
@@ -223,7 +260,7 @@ class OptimizerWindow(ToolWindow):
         super().closeEvent(event)
 
 
-@register_tool("optimizer", "Engagement Optimizer", "Test many attackers against many defenders, each with its own packages of modifiers, "
-               "then rank and compare the results.", order=20)
+@register_tool("optimizer", "Engagement Optimizer", "Test many attackers against many defenders, each with its own tests "
+               "(what UWUr offers it), then rank and compare the results.", order=20)
 def open_optimizer(app: "App", selection: Selection) -> OptimizerWindow:
     return OptimizerWindow(app, selection)

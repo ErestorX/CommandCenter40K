@@ -1,6 +1,6 @@
 """Sweep: every selected attacker x every selected defender x each phase x each attacker test
-x each defender test. A test is a package of modifiers applied together. Pure Python/numpy (no UI)
-so it can run in worker processes.
+x each defender test, each a UWUr duel. No UI, so it can run in worker processes: each has an engine of
+its own (UWUr's database loads once per process).
 
 Tests of the same attacker/defender/phase share a random seed ("common random numbers"),
 so differences between tests aren't drowned in dice noise.
@@ -10,29 +10,27 @@ from __future__ import annotations
 import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass
 from typing import Callable
 
-from command_center.analysis.variants import (ATTACKER_VARIANTS, DEFENDER_VARIANTS, PHASE_LABEL, combined, for_phase,
-                                              package_label)
-from command_center.core.engine import simulate
-from command_center.core.models import Target, WeaponLoad
+from command_center.analysis.plan import PHASE_LABEL, TestPackage
 
 
 @dataclass
 class AttackerSpec:
-    name: str                                  # "Kabalite Warriors + Archon"
+    name: str                                  # "Captain + Company Heroes"
     points: int
-    loads: dict[str, list[WeaponLoad]]         # phase -> weapons firing in that phase
-    tests: dict[str, list[tuple[str, ...]]]    # phase -> modifier packages run in that phase
+    side: dict                                 # uwur.api.Side, as to_dict() gives it (the list's unit and army)
+    weapons: dict[str, list[str]]              # phase -> weapons firing in that phase, in order ("Weapon:Profile")
+    tests: dict[str, list[TestPackage]]        # phase -> tests run in that phase (what the phase offers only)
 
 
 @dataclass
 class DefenderSpec:
     name: str
     points: int
-    target: Target
-    tests: list[tuple[str, ...]]               # modifier packages
+    side: dict
+    tests: dict[str, list[TestPackage]]        # phase -> its tests in that phase
 
 
 @dataclass
@@ -41,12 +39,13 @@ class TestCase:
     attacker: str
     defender: str
     phase: str
-    att_mods: tuple[str, ...]
-    def_mods: tuple[str, ...]
+    att_test: TestPackage
+    def_test: TestPackage
     att_points: int
     def_points: int
-    loads: list[WeaponLoad]
-    target: Target
+    att_side: dict
+    def_side: dict
+    weapons: list[str]
     seed: int
 
 
@@ -57,7 +56,7 @@ class TestRecord:
     attacker: str
     defender: str
     phase: str                 # "Shooting" / "Fight"
-    att_test: str              # attacker test label ("+1 to hit, Re-roll 1s to wound")
+    att_test: str              # attacker test label ("Remained stationary, Command Re-Roll")
     def_test: str              # defender test label
     att_points: int
     def_points: int
@@ -84,41 +83,82 @@ def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) ->
     cases: list[TestCase] = []
     for a in attackers:
         for d in defenders:
-            for phase, packages in a.tests.items():
-                loads = a.loads.get(phase) or []
-                if not loads:
+            for phase, tests in a.tests.items():
+                weapons = a.weapons.get(phase) or []
+                if not weapons:
                     continue                 # nothing fires in this phase
                 seed = zlib.crc32(f"{a.name}|{d.name}|{phase}".encode())
-                # modifiers that don't apply in this phase are dropped, which can make two tests identical
-                att = dict.fromkeys(for_phase(p, ATTACKER_VARIANTS, phase) for p in packages)
-                dfn = dict.fromkeys(for_phase(p, DEFENDER_VARIANTS, phase) for p in d.tests)
-                for ak in att:
-                    for dk in dfn:
-                        cases.append(TestCase(len(cases), a.name, d.name, phase, ak, dk,
-                                              a.points, d.points, loads, d.target, seed))
+                # what a phase doesn't offer is left out of its tests, which can make two tests the same
+                att = {t.key(): t for t in tests}
+                dfn = {t.key(): t for t in d.tests.get(phase, [])}
+                for at in att.values():
+                    for dt in dfn.values():
+                        cases.append(TestCase(len(cases), a.name, d.name, phase, at, dt, a.points, d.points,
+                                              a.side, d.side, weapons, seed))
     return cases
 
 
-def run_case(case: TestCase, trials: int) -> TestRecord:
+def percentile(probs: list[float], q: float) -> int:
+    """The smallest k with P(X <= k) >= q, for a distribution over 0, 1, 2..."""
+    cum = 0.0
+    for k, p in enumerate(probs):
+        cum += p
+        if cum >= q - 1e-9:
+            return k
+    return max(0, len(probs) - 1)
+
+
+def moments(probs: list[float]) -> tuple[float, float]:
+    total = sum(probs) or 1.0
+    mean = sum(k * p for k, p in enumerate(probs)) / total
+    var = sum((k - mean) ** 2 * p for k, p in enumerate(probs)) / total
+    return mean, max(0.0, var) ** 0.5
+
+
+_ENGINE = None
+
+
+def _engine():
+    """This process's engine (worker processes make their own, once)."""
+    global _ENGINE
+    if _ENGINE is None:
+        from uwur.api import Engine
+        _ENGINE = Engine()
+    return _ENGINE
+
+
+def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
     """Run one test. Top-level so worker processes can import it."""
+    from uwur.api import Conditions, Side
+    engine = engine or _engine()
     base = dict(id=case.id, attacker=case.attacker, defender=case.defender, phase=PHASE_LABEL[case.phase],
-                att_test=package_label(case.att_mods, ATTACKER_VARIANTS),
-                def_test=package_label(case.def_mods, DEFENDER_VARIANTS), att_points=case.att_points, def_points=case.def_points,
-                models=case.target.models, wounds=sum(g.count * g.profile.W for g in case.target.groups))
+                att_test=case.att_test.label(), def_test=case.def_test.label(), att_points=case.att_points,
+                def_points=case.def_points)
     try:
-        r = simulate(case.loads, case.target, combined(case.att_mods, case.def_mods), trials=trials, seed=case.seed)
+        att, dfn = Side.from_dict(case.att_side), Side.from_dict(case.def_side)
+        for side, test in ((att, case.att_test), (dfn, case.def_test)):
+            side.stratagems = list(test.stratagems)
+            side.activated = list(test.rules)
+            side.selections = {**side.selections, **test.choices}
+        cond = Conditions(phase=case.phase, distance=case.att_test.distance,
+                          flags=sorted(set(case.att_test.flags) | set(case.def_test.flags)))
+        r = engine.duel(att, dfn, cond, weapons=case.weapons, trials=trials, seed=case.seed)
+        models, wounds = r.defender["models"], r.defender["wounds"]
+        if not r.sim:                       # nothing could attack it (out of range, not visible)
+            r.sim = {"wounds_dist": [1.0], "kills_dist": [1.0], "p_wipe": 0.0}
     except Exception as e:  # noqa: BLE001 - one bad test must not stop the sweep
-        return TestRecord(**base, dmg_mean=0, dmg_sd=0, dmg_p5=0, dmg_p95=0, slain_mean=0, slain_p5=0,
-                          slain_p95=0, p_wipe=0, frac_wounds=0, pts_removed=0, pts_per_100=0, error=str(e))
-    st = r.stats()
-    models = max(1, case.target.models)
-    pts_removed = case.def_points * st["slain_mean"] / models
+        return TestRecord(**base, models=0, wounds=0, dmg_mean=0, dmg_sd=0, dmg_p5=0, dmg_p95=0, slain_mean=0,
+                          slain_p5=0, slain_p95=0, p_wipe=0, frac_wounds=0, pts_removed=0, pts_per_100=0, error=str(e))
+    dmg, dmg_sd = moments(r.sim["wounds_dist"])
+    slain, _ = moments(r.sim["kills_dist"])
+    pts_removed = case.def_points * slain / max(1, models)
     return TestRecord(
-        **base,
-        dmg_mean=st["damage_mean"], dmg_sd=st["damage_sd"],
-        dmg_p5=float(st["damage_pct"]["p5"]), dmg_p95=float(st["damage_pct"]["p95"]),
-        slain_mean=st["slain_mean"], slain_p5=float(st["slain_pct"]["p5"]), slain_p95=float(st["slain_pct"]["p95"]),
-        p_wipe=st["p_wipe"], frac_wounds=st["damage_mean"] / max(1, base["wounds"]),
+        **base, models=models, wounds=wounds,
+        dmg_mean=dmg, dmg_sd=dmg_sd,
+        dmg_p5=float(percentile(r.sim["wounds_dist"], 0.05)), dmg_p95=float(percentile(r.sim["wounds_dist"], 0.95)),
+        slain_mean=slain, slain_p5=float(percentile(r.sim["kills_dist"], 0.05)),
+        slain_p95=float(percentile(r.sim["kills_dist"], 0.95)),
+        p_wipe=r.sim["p_wipe"], frac_wounds=dmg / max(1, wounds),
         pts_removed=pts_removed, pts_per_100=100 * pts_removed / max(1, case.att_points),
     )
 
@@ -131,10 +171,11 @@ def default_workers() -> int:
     return max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
-def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = None,
+def run_sweep(cases: list[TestCase], trials: int = 2_000, workers: int | None = None,
               progress: Callable[[int, int], None] | None = None,
-              cancelled: Callable[[], bool] | None = None) -> list[TestRecord]:
-    """Run all cases; `progress(done, total)` is called as results arrive (from this thread)."""
+              cancelled: Callable[[], bool] | None = None, engine=None) -> list[TestRecord]:
+    """Run all cases; `progress(done, total)` is called as results arrive (from this thread). engine: the one
+    to run them with in this process (workers <= 1), if not this module's own."""
     total = len(cases)
     workers = default_workers() if workers is None else workers
     done: list[TestRecord] = []
@@ -144,11 +185,11 @@ def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = 
         for c in cases:
             if cancelled and cancelled():
                 break
-            done.append(run_case(c, trials))
+            done.append(run_case(c, trials, engine))
             if progress:
                 progress(len(done), total)
         return done
-    size = max(1, min(16, total // (workers * 4)))
+    size = max(1, min(8, total // (workers * 4)))
     chunks = [cases[i:i + size] for i in range(0, total, size)]
     try:
         with ProcessPoolExecutor(max_workers=workers) as pool:
@@ -161,10 +202,10 @@ def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = 
                 done.extend(fut.result())
                 if progress:
                     progress(len(done), total)
-    except (OSError, RuntimeError, ImportError) as e:      # no multiprocessing available: run here
+    except (OSError, RuntimeError, ImportError):      # no multiprocessing available: run here
         if done:
             raise
-        return run_sweep(cases, trials, 1, progress, cancelled)
+        return run_sweep(cases, trials, 1, progress, cancelled, engine)
     done.sort(key=lambda r: r.id)
     return done
 

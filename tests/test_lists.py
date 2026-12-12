@@ -168,7 +168,7 @@ class DeleteListTest(unittest.TestCase):
         demo = parse_list(self.lists / DEMO_LISTS[0], fixture_wd())
         plans = PlanStore(folder / "test_plans.json")
         for army, role in ((mine, ATTACKER), (mine, DEFENDER), (demo, ATTACKER)):
-            plans.get(army, role, army.units[0]).set_included(True, role)
+            plans.get(army, role, army.units[0].label).set_included(True, role)
         plans.save()
         ctx = AppContext(fixture_wd().data_dir)
         ctx.test_plans_path = folder / "test_plans.json"

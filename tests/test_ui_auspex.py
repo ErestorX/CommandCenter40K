@@ -111,25 +111,25 @@ class AuspexTest(unittest.TestCase):
 
     def test_what_the_matchup_offers(self):
         win, left, right = self.win, self.win.left, self.win.right
-        self.assertIn("flag:attacker.remained_stationary", left.offered)
-        self.assertIn("flag:target.in_cover", right.offered)                # the target's states, on its side
-        self.assertFalse(any(k.startswith("flag:target.") for k in left.offered))
-        self.assertIn("strat:Command Re-Roll", left.offered)
-        left._ticked("flag:attacker.remained_stationary", True)
-        right._ticked("flag:target.in_cover", True)
-        right._ticked("flag:target.not_offered", True)                      # remembered, not used
+        self.assertIn("flag:attacker.remained_stationary", left.options.offered)
+        self.assertIn("flag:target.in_cover", right.options.offered)                # the target's states, on its side
+        self.assertFalse(any(k.startswith("flag:target.") for k in left.options.offered))
+        self.assertIn("strat:Command Re-Roll", left.options.offered)
+        left.options.set_ticked("flag:attacker.remained_stationary", True)
+        right.options.set_ticked("flag:target.in_cover", True)
+        right.options.set_ticked("flag:target.not_offered", True)                      # remembered, not used
         self.assertEqual(win.conditions().flags, ["attacker.remained_stationary", "target.in_cover"])
-        left._ticked("strat:Command Re-Roll", True)
+        left.options.set_ticked("strat:Command Re-Roll", True)
         self.assertEqual(left.side().stratagems, ["Command Re-Roll"])
-        rule = next(k[7:] for k in left.offered if k.startswith("choice:"))
-        left._chose(rule, "devastator")
+        rule = next(k[7:] for k in left.options.offered if k.startswith("choice:"))
+        left.options.choose(rule, "devastator")
         self.assertEqual(left.side().selections[rule], "devastator")
-        left._ticked("rule:Force Dome", True)
+        left.options.set_ticked("rule:Force Dome", True)
         self.assertIn("Force Dome", left.side().activated)
         self.assertTrue(self.again())
         self.assertIn("simulated attacks", win.results.status.text())
         win.set_phase("fight")                                              # offered again: still ticked
-        self.assertIn("strat:Command Re-Roll", left.ticked)
+        self.assertIn("strat:Command Re-Roll", left.options.ticked)
         left._range_box.setEditText('12"')
         self.assertEqual(left.distance(), 12.0)
         left._range_box.setEditText("x")

@@ -18,7 +18,7 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
   from units outside the two (auras of a third unit, a psychic power) are not offered.
 - UWUr is changed where the app needs something it lacks, in UWUr, with its tests: the list's
   force disposition; each attack pool's expected values and the wounds-lost distribution in a
-  duel's result.
+  duel's result; ranged attacks beyond their (modified) Range are not made.
 
 ## Phases
 
@@ -35,10 +35,15 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    - A unit fights as the list attaches it (Leader and Support from NewRecruit): no other Leader
      can be tried in its place, and [PRECISION] attacks go where UWUr sends them (no choice).
    - UWUr simulates in plain Python: 5,000 trials per duel (about a second), against 20,000 before.
-3. **Engagement Optimizer**: a unit's "tests" are saved selections among the options UWUr
-   presents for it (board states, optional rules, rule choices, stratagems), not hand-ticked
-   modifiers; the sweep runs `engine.duel`; the army plan from its results (or
-   `engine.allocate`). Saved tests of the old kind can't be carried over.
+3. **Engagement Optimizer** (done): a unit's tests are saved selections among what UWUr offers
+   it against the other list's units (board states, optional rules, rule choices, stratagems;
+   for an attacker the distance and the phases), made with the Auspex's options widget
+   (`command_center/ui/options.py`); in each phase a test keeps only what that phase offers. The
+   sweep runs `engine.duel` in worker processes (an engine each) and gives the same records as
+   before, so the results window, the rankings and the army plan are unchanged. Saved tests of
+   the old kind are dropped (their unit starts again from one test with nothing selected), and
+   so are their weapon choices; the demonstration's saved work is made again by
+   `scripts/demo_user_data.py`.
 4. **Field Holomap and deployment**: models, bases and Movement from UWUr's datasheets; the
    plan's targets from phase 3.
 5. **Rules views** from UWUr: `engine.rules(side)` (abilities, army and detachment rules,

@@ -7,20 +7,19 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QVBoxLayout
 
 from command_center.lists.store import SavedList
-from command_center.rules_text import ability_label, flag_side, humanize
+from command_center.rules_text import ability_label
+from command_center.ui.options import OptionsBox
 from command_center.ui.theme import C
 from command_center.ui.views.rules import show_list_rules, show_unit_rules
-from command_center.ui.widgets import Combo, EyeButton, Panel, Table, Tick, button, label
+from command_center.ui.widgets import Combo, EyeButton, Panel, Table, button, label
 
 if TYPE_CHECKING:
     from uwur.api import SituationOptions
 
     from command_center.ui.tools.auspex.window import AuspexWindow
-
-NO_CHOICE = "—"                  # a rule choice not made
 
 
 def faction_name(engine, army: SavedList) -> str:
@@ -41,9 +40,10 @@ class ArmyPanel(Panel):
         self.win, self.army, self.role = win, army, role
         self.engine = win.ctx.engine
         self.index: int | None = None               # the selected unit, in the list
-        self.ticked: set[str] = set((state or {}).get("ticked", ()))    # "flag:…", "rule:…", "strat:…"
-        self.chosen: dict[str, str | list[str]] = dict((state or {}).get("chosen", {}))
-        self.offered: set[str] = set()               # what the matchup offers now: ticked keys of others are kept, unused
+        self.options = OptionsBox(role)
+        self.options.ticked = set((state or {}).get("ticked", ()))
+        self.options.chosen = dict((state or {}).get("chosen", {}))
+        self.options.changed.connect(self._option_changed)
         self.weapon_order: list[str] = []            # weapon names, in firing order
         self.checked: dict[tuple[str, str], bool] = {}      # (weapon, profile) -> fires
         self.choices = []                            # uwur WeaponChoice of the phase, as the table shows them
@@ -123,12 +123,11 @@ class ArmyPanel(Panel):
             return None
         if not full:
             return self.army.side(self.index)
-        on = lambda kind: [k.split(":", 1)[1] for k in sorted(self.ticked & self.offered) if k.startswith(kind + ":")]
-        chosen = {r: v for r, v in self.chosen.items() if f"choice:{r}" in self.offered and v not in (NO_CHOICE, [], "")}
-        return self.army.side(self.index, stratagems=on("strat"), selections=chosen, activated=on("rule"))
+        o = self.options
+        return self.army.side(self.index, stratagems=o.stratagems(), selections=o.selections(), activated=o.activated())
 
     def flags(self) -> set[str]:
-        return {k[5:] for k in self.ticked & self.offered if k.startswith("flag:")}
+        return set(self.options.flags())
 
     def built(self):
         side = self.side(False)
@@ -139,7 +138,7 @@ class ArmyPanel(Panel):
         return self.army.labels[self.index] if self.index is not None else ""
 
     def state(self) -> dict:
-        return {"unit": self.index, "ticked": sorted(self.ticked), "chosen": dict(self.chosen)}
+        return {"unit": self.index, "ticked": sorted(self.options.ticked), "chosen": dict(self.options.chosen)}
 
     def on_unit(self):
         """The unit selected in the table becomes this side's unit."""
@@ -203,15 +202,7 @@ class ArmyPanel(Panel):
             row.addWidget(rng)
             row.addStretch(1)
             outer.addLayout(row)
-        scroll = QScrollArea()
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QScrollArea.NoFrame)
-        self._options_host = QWidget()
-        self._options_col = QVBoxLayout(self._options_host)
-        self._options_col.setContentsMargins(0, 0, 0, 0)
-        self._options_col.setSpacing(2)
-        scroll.setWidget(self._options_host)
-        outer.addWidget(scroll, 1)
+        outer.addWidget(self.options, 1)
         return box
 
     def distance(self) -> float | None:
@@ -243,95 +234,12 @@ class ArmyPanel(Panel):
         return d
 
     def set_options(self, opts: "SituationOptions"):
-        """Show what UWUr says matters for this side in the matchup. What was ticked or chosen is kept,
-        for as long as it is offered (and remembered when it isn't)."""
-        col = self._options_col
-        while col.count():
-            item = col.takeAt(0)
-            if item.widget():
-                item.widget().deleteLater()
-            elif item.layout():
-                _clear(item.layout())
-        self.offered = set()
-        role = self.role
+        """Show what UWUr says matters for this side in the matchup."""
+        self.options.show_options(opts)
 
-        def section(title: str):
-            col.addWidget(label(title, "muted"))
-
-        def tick(key: str, text: str, tip: str = ""):
-            self.offered.add(key)
-            t = Tick(text)
-            t.setChecked(key in self.ticked)
-            if tip:
-                t.setToolTip(tip)
-            t.toggled.connect(lambda on, key=key: self._ticked(key, on))
-            col.addWidget(t)
-            return t
-
-        flags = [f for f in opts.flags if flag_side(f) == role]
-        if flags:
-            section("Board state")
-            for f in flags:
-                rules = opts.flags[f]
-                tick(f"flag:{f}", humanize(f), ("Tested by: " + ", ".join(rules)) if rules else "")
-        optional = opts.optional.get(role, [])
-        if optional:
-            section("Optional rules (used this time)")
-            for r in optional:
-                tick(f"rule:{r}", humanize(r) if r == r.lower() else r)
-        choices = opts.choices.get(role, {})
-        if choices:
-            section("Rule choices")
-            for rule, ch in choices.items():
-                self.offered.add(f"choice:{rule}")
-                if ch.picks > 1:
-                    col.addWidget(label(f"{rule} (up to {ch.picks})"))
-                    picked = self.chosen.get(rule) or []
-                    picked = picked if isinstance(picked, list) else [picked]
-                    for lab in ch.labels:
-                        t = Tick(humanize(lab))
-                        t.setChecked(lab in picked)
-                        t.toggled.connect(lambda on, rule=rule, lab=lab, n=ch.picks: self._picked(rule, lab, on, n))
-                        col.addWidget(t)
-                    continue
-                row = QHBoxLayout()
-                row.setSpacing(4)
-                row.addWidget(label(rule))
-                box = Combo()
-                box.addItem(NO_CHOICE, NO_CHOICE)
-                for lab in ch.labels:
-                    box.addItem(humanize(lab) if ch.kind == "option" else lab, lab)
-                current = self.chosen.get(rule, NO_CHOICE)
-                box.setCurrentIndex(max(0, box.findData(current)))
-                box.activated.connect(lambda _i, rule=rule, box=box: self._chose(rule, box.currentData()))
-                row.addWidget(box)
-                row.addStretch(1)
-                col.addLayout(row)
-        strats = opts.stratagems.get(role, [])
-        if strats:
-            section("Stratagems")
-            for s in strats:
-                tick(f"strat:{s}", s)
-        if not self.offered:
-            col.addWidget(label("Nothing to choose for this unit in this matchup.", "muted", wrap=True))
-        col.addStretch(1)
-
-    def _ticked(self, key: str, on: bool):
-        (self.ticked.add if on else self.ticked.discard)(key)
+    def _option_changed(self, key: str):
         if key.startswith("flag:"):
             self.win.refresh_weapons()          # [CLOSE-QUARTERS] weapons follow "engaged"
-        self.win.schedule()
-
-    def _chose(self, rule: str, value: str):
-        self.chosen[rule] = value
-        self.win.schedule()
-
-    def _picked(self, rule: str, lab: str, on: bool, picks: int):
-        picked = self.chosen.get(rule) or []
-        picked = [p for p in (picked if isinstance(picked, list) else [picked]) if p != lab]
-        if on:
-            picked = (picked + [lab])[-picks:]
-        self.chosen[rule] = picked
         self.win.schedule()
 
     # ---------------- allocation (defender only) ----------------
@@ -474,11 +382,3 @@ class ArmyPanel(Panel):
         self._show_weapons()
         self.win.schedule()
 
-
-def _clear(layout):
-    while layout.count():
-        item = layout.takeAt(0)
-        if item.widget():
-            item.widget().deleteLater()
-        elif item.layout():
-            _clear(item.layout())
