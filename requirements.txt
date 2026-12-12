@@ -1,2 +1,5 @@
 numpy>=1.26
 PySide6-Essentials>=6.8
+# UWUr, the rules engine, next to this folder while it has no repository to install it from
+# (docs/uwur-migration.md, "Release builds")
+-e ../UWUr

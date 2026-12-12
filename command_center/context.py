@@ -2,6 +2,7 @@
 
 Tools should read data through the context rather than loading their own, so everything is loaded once
 and new tools get it for free:
+    ctx.engine   UWUr's engine (uwur.api.Engine): its database and the mathhammer
     ctx.wd       Wahapedia's data: what lists are parsed and linked with
     ctx.rules    rules text (abilities, detachments, stratagems...)
 """
@@ -9,6 +10,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 from pathlib import Path
+
+from uwur.api import Engine
 
 from command_center.analysis.army_plans import ArmyPlanStore
 from command_center.analysis.plan import PlanStore
@@ -28,12 +31,21 @@ class AppContext:
     def __init__(self, data_dir: str | Path | None = None, settings: Settings | None = None):
         self.wd = Wahapedia(data_dir)          # raises FileNotFoundError if no data yet
         self.settings = settings or Settings()
+        self._engine: Engine | None = None
         self._rules: RulesBook | None = None
         self._missions: MissionBook | None = None
         self._army_plans: ArmyPlanStore | None = None
         self._estimates: EstimateStore | None = None
         self._games: GameStore | None = None
         self.test_plans_path: Path | None = None        # the Engagement Optimizer's tests, when not the user's file
+
+    @property
+    def engine(self) -> Engine:
+        """UWUr's engine, with the database it comes with, loaded on first use. It caches the factions
+        and units it builds: one for the whole app."""
+        if self._engine is None:
+            self._engine = Engine()
+        return self._engine
 
     @property
     def rules(self) -> RulesBook:

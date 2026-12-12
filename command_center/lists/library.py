@@ -50,22 +50,23 @@ def delete_list(path: Path, lists_dir: Path, remove=None) -> None:
     (remove or Path.unlink)(path)
 
 
-def clean_name(name: str) -> str:
-    """A list's name as typed: trimmed, without a ".txt" the user may have added."""
+def clean_name(name: str, suffix: str = ".txt") -> str:
+    """A list's name as typed: trimmed, without the file's suffix (".txt") the user may have added."""
     name = " ".join(name.split())
-    return name[:-4].rstrip() if name.lower().endswith(".txt") else name
+    return name[:-len(suffix)].rstrip() if name.lower().endswith(suffix) else name
 
 
-def name_problem(name: str, lists_dir: Path) -> str | None:
+def name_problem(name: str, lists_dir: Path, suffix: str = ".txt") -> str | None:
     """What is wrong with a name for a new list (None: nothing). It has to be new: a list is never
-    saved over another one."""
-    name = clean_name(name)
+    saved over another one, of either kind (text export or NewRecruit link)."""
+    name = clean_name(name, suffix)
     if not name:
         return "Give the list a name."
     bad = sorted(set(name) & set(FORBIDDEN))
     if bad or name.endswith(".") or any(ord(ch) < 32 for ch in name):
         return "A name can't contain  " + " ".join(bad or ["a final dot or control characters"])
-    taken = {p.stem.lower() for p in Path(lists_dir).glob("*.txt")} if Path(lists_dir).exists() else set()
+    taken = ({p.stem.lower() for p in Path(lists_dir).iterdir() if p.suffix.lower() in (".txt", ".json")}
+             if Path(lists_dir).exists() else set())
     if name.lower() in taken:
         return f'There is already a list named "{name}": give it a new name.'
     return None
