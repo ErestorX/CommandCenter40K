@@ -3,63 +3,78 @@ from __future__ import annotations
 
 from typing import TYPE_CHECKING
 
-import numpy as np
+import math
+
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QPainter, QPen
 from PySide6.QtWidgets import QButtonGroup, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 
 from command_center.config import ATTRIBUTION_SHORT as ATTRIBUTION
-from command_center.core import SimResult
 from command_center.ui.theme import C, font_family
 from command_center.ui.widgets import Panel, Table, button, label, pct
 
 if TYPE_CHECKING:
+    from uwur.api import DuelResult
+
     from command_center.ui.tools.auspex.window import AuspexWindow
 
 PHASES = (("Shooting", "shooting"), ("Fight", "fight"))
 
 
+def dist_stats(probs: list[float]) -> dict:
+    """Mean, standard deviation, 5th and 95th percentiles of a distribution over 0, 1, 2...; and the chance
+    of at least k, for each k."""
+    total = sum(probs) or 1.0
+    probs = [x / total for x in probs]
+    mean = sum(k * x for k, x in enumerate(probs))
+    sd = math.sqrt(max(0.0, sum((k - mean) ** 2 * x for k, x in enumerate(probs))))
+    cum, p5, p95 = 0.0, None, None
+    for k, x in enumerate(probs):
+        cum += x
+        if p5 is None and cum >= 0.05:
+            p5 = k
+        if p95 is None and cum >= 0.95:
+            p95 = k
+    at_least = [sum(probs[k:]) for k in range(len(probs))]
+    return {"mean": mean, "sd": sd, "p5": p5 or 0, "p95": p95 if p95 is not None else len(probs) - 1,
+            "at_least": at_least, "probs": probs}
+
+
 class Histogram(QWidget):
-    """The chances of each outcome of a result: a bar per number of models slain (or of wounds dealt,
+    """The chances of each outcome of a duel: a bar per number of models slain (or of wounds dealt,
     against one or two models), the chance of at least as many under it, the mean marked."""
 
     def __init__(self):
         super().__init__()
-        self.result: SimResult | None = None
+        self.dist: dict | None = None
         self.setMinimumHeight(190)
         self.setSizePolicy(QSizePolicy.Expanding, QSizePolicy.Expanding)
 
-    def set_result(self, r: SimResult | None) -> str:
-        """Show a result (None: nothing), and return the chart's title for it."""
-        self.result = r
+    def set_result(self, r: "DuelResult | None") -> str:
+        """Show a duel's simulated outcomes (None: nothing), and return the chart's title for them."""
+        self.dist = None
+        if r and r.sim:
+            models = r.defender["models"] > 2
+            self.dist = dist_stats(r.sim["kills_dist"] if models else r.sim["wounds_dist"])
         self.update()
-        if not r:
+        if not self.dist:
             return ""
-        if r.target.models > 2:
+        if r.defender["models"] > 2:
             return "Models slain: chance of exactly k (bar) and at least k (below)"
-        return f"Damage dealt (of {max(1, r.total_wounds)} wounds): chance of exactly k and at least k"
+        return f"Damage dealt (of {r.defender['wounds']} wounds): chance of exactly k and at least k"
 
     def paintEvent(self, event):
-        r, W, H = self.result, self.width(), self.height()
-        if not r or W < 50 or H < 50:
+        d, W, H = self.dist, self.width(), self.height()
+        if not d or W < 50 or H < 50:
             return
         p = QPainter(self)
-        st = r.stats()
-        if r.target.models > 2:
-            probs = list(st["slain_hist"])
-            at_least = st["p_slain_at_least"]
-        else:
-            cap = max(1, r.total_wounds)
-            d = np.minimum(r.damage, cap)
-            probs = list(np.bincount(d, minlength=cap + 1)[: cap + 1] / len(d))
-            at_least = [float((d >= k).mean()) for k in range(cap + 1)]
+        probs, at_least, mean = d["probs"], d["at_least"], d["mean"]
         n = len(probs)
         pad_l, pad_r, pad_t, pad_b = 8, 8, 14, 34
         cw = (W - pad_l - pad_r) / n
         top = max(probs) or 1
         base = H - pad_b
-        mean = st["slain_mean"] if r.target.models > 2 else st["damage_mean"]
-        label_every = max(1, int(np.ceil(n / ((W - 16) / 28))))
+        label_every = max(1, math.ceil(n / ((W - 16) / 28)))
         p.setFont(QFont(font_family(), 9))
         for k, prob in enumerate(probs):
             x0 = pad_l + k * cw + cw * 0.12
@@ -148,7 +163,7 @@ class ResultsPanel(Panel):
         self.status = label("", "muted", wrap=True)
         col.addWidget(self.status)
         col.addWidget(label(ATTRIBUTION, "muted"))
-        self.result: SimResult | None = None
+        self.result: "DuelResult | None" = None
 
     def busy(self, title: str):
         self.title_lbl.setText(title)
@@ -164,24 +179,30 @@ class ResultsPanel(Panel):
         self.chart_title.setText(self.chart.set_result(None))
         self.status.setText(message)
 
-    def show_result(self, title: str, r: SimResult, seconds: float):
+    def show_result(self, title: str, r: "DuelResult", seconds: float):
         self.result = r
-        st = r.stats()
+        sim, dfn = r.sim, r.defender
+        wounds, kills = dist_stats(sim["wounds_dist"]), dist_stats(sim["kills_dist"])
         self.title_lbl.setText(title)
-        lo, hi = st["damage_pct"]["p5"], st["damage_pct"]["p95"]
-        self.cards["dmg"][0].setText(f"{st['damage_mean']:.1f}")
-        self.cards["dmg"][1].setText(f"± {st['damage_sd']:.1f}  ·  90%: {lo:.0f}–{hi:.0f}\nof {r.total_wounds} wounds")
-        slo, shi = st["slain_pct"]["p5"], st["slain_pct"]["p95"]
-        self.cards["slain"][0].setText(f"{st['slain_mean']:.1f}")
-        self.cards["slain"][1].setText(f"± {st['slain_sd']:.1f}  ·  90%: {slo:.0f}–{shi:.0f}\nof {r.target.models} models")
-        self.cards["wipe"][0].setText(pct(st["p_wipe"]))
-        pc = st["p_character_slain"]
-        self.cards["wipe"][1].setText((f"character slain: {pct(pc)}" if pc is not None else "") +
-                                      f"\nmean 95% CI {st['damage_ci95'][0]:.2f}–{st['damage_ci95'][1]:.2f}")
+        self.cards["dmg"][0].setText(f"{wounds['mean']:.1f}")
+        self.cards["dmg"][1].setText(f"± {wounds['sd']:.1f}  ·  90%: {wounds['p5']}–{wounds['p95']}\n"
+                                     f"of {dfn['wounds']} wounds")
+        self.cards["slain"][0].setText(f"{kills['mean']:.1f}")
+        self.cards["slain"][1].setText(f"± {kills['sd']:.1f}  ·  90%: {kills['p5']}–{kills['p95']}\n"
+                                       f"of {dfn['models']} models")
+        self.cards["wipe"][0].setText(pct(sim["p_wipe"]))
+        points = f"{sim.get('points_killed', 0):.0f} of {dfn['points']} pts removed" if dfn["points"] else ""
+        hazard = f"hazardous: {sim['hazard_mortals']:.1f} MW to self" if sim.get("hazard_mortals") else ""
+        self.cards["wipe"][1].setText(f"{points}\n{hazard}")
         self.breakdown.clear_rows()
-        for w in r.weapons:
-            self.breakdown.add_row((w.name, w.count, f"{w.attacks:.1f}", f"{w.hits:.1f}", f"{w.wounds:.1f}",
-                                    f"{w.unsaved:.1f}", f"{w.damage:.1f}"))
-        tags = ", ".join(r.mod_tags) or "none"
-        self.status.setText(f"{r.trials:,} simulated attacks in {seconds:.2f}s  ·  modifiers: {tags}")
+        applied: list[str] = []
+        for pool in r.pools:
+            e = pool["expected"]
+            item = self.breakdown.add_row((pool["weapon"], pool["count"], f"{e['attacks']:.1f}", f"{e['hits']:.1f}",
+                                           f"{e['wounds']:.1f}", f"{e['unsaved']:.1f}", f"{e['total']:.1f}"))
+            if pool["applied"]:
+                item.setToolTip(0, "Rules applied: " + ", ".join(pool["applied"]))
+            applied += [a for a in pool["applied"] if a not in applied]
+        rules = ", ".join(applied) or "none"
+        self.status.setText(f"{sim['trials']:,} simulated attacks in {seconds:.2f}s  ·  rules applied: {rules}")
         self.chart_title.setText(self.chart.set_result(r))

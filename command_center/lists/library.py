@@ -19,7 +19,8 @@ from command_center import config
 from command_center.data.wahapedia import Wahapedia
 
 FORBIDDEN = '\\/:*?"<>|'          # not allowed in a file name
-DEMO_LISTS = ("DemOrks.txt", "TestMarines.txt")     # the demonstration lists, by file name
+DEMO_LISTS = ("DemOrks.json", "TestMarines.json")   # the demonstration lists, by file name
+LIST_SUFFIXES = (".txt", ".json")       # NewRecruit text exports (before UWUr), lists from a NewRecruit link
 
 
 def in_folder(path: Path, lists_dir: Path) -> bool:
@@ -38,7 +39,7 @@ def is_demo(path: Path, lists_dir: Path) -> bool:
 def can_delete(path: Path, lists_dir: Path) -> bool:
     """A list of the user's own, in the lists folder: not a demonstration list, not a file from elsewhere."""
     path = Path(path)
-    return path.suffix.lower() == ".txt" and path.is_file() and in_folder(path, lists_dir) and not is_demo(path, lists_dir)
+    return path.suffix.lower() in LIST_SUFFIXES and path.is_file() and in_folder(path, lists_dir) and not is_demo(path, lists_dir)
 
 
 def delete_list(path: Path, lists_dir: Path, remove=None) -> None:
@@ -65,7 +66,7 @@ def name_problem(name: str, lists_dir: Path, suffix: str = ".txt") -> str | None
     bad = sorted(set(name) & set(FORBIDDEN))
     if bad or name.endswith(".") or any(ord(ch) < 32 for ch in name):
         return "A name can't contain  " + " ".join(bad or ["a final dot or control characters"])
-    taken = ({p.stem.lower() for p in Path(lists_dir).iterdir() if p.suffix.lower() in (".txt", ".json")}
+    taken = ({p.stem.lower() for p in Path(lists_dir).iterdir() if p.suffix.lower() in LIST_SUFFIXES}
              if Path(lists_dir).exists() else set())
     if name.lower() in taken:
         return f'There is already a list named "{name}": give it a new name.'

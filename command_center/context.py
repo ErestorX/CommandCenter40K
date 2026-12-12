@@ -8,6 +8,7 @@ and new tools get it for free:
 """
 from __future__ import annotations
 
+import threading
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -25,6 +26,7 @@ from command_center.deploy.games import GameStore
 @dataclass
 class Settings:
     trials: int = 20_000        # Monte Carlo trials per simulation
+    duel_trials: int = 5_000    # per Armies Auspex duel: UWUr simulates in plain Python, it answers in about a second
 
 
 class AppContext:
@@ -32,6 +34,8 @@ class AppContext:
         self.wd = Wahapedia(data_dir)          # raises FileNotFoundError if no data yet
         self.settings = settings or Settings()
         self._engine: Engine | None = None
+        self._sim_engine: Engine | None = None
+        self.sim_lock = threading.Lock()        # held while sim_engine computes: one computation at a time
         self._rules: RulesBook | None = None
         self._missions: MissionBook | None = None
         self._army_plans: ArmyPlanStore | None = None
@@ -46,6 +50,14 @@ class AppContext:
         if self._engine is None:
             self._engine = Engine()
         return self._engine
+
+    @property
+    def sim_engine(self) -> Engine:
+        """The engine computations off the windows' thread use, holding sim_lock: a simulation changes the
+        units it runs on while it goes (wounds lost), so it never shares them with what a window shows."""
+        if self._sim_engine is None:
+            self._sim_engine = Engine(db=self.engine.db)
+        return self._sim_engine
 
     @property
     def rules(self) -> RulesBook:

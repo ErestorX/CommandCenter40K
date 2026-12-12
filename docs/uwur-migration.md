@@ -16,19 +16,28 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
   `Engine.options` says matters for it: board-state flags (charged, in cover, stationary...),
   each side's optional rules and rule choices, and the stratagems that change the attack. Buffs
   from units outside the two (auras of a third unit, a psychic power) are not offered.
-- UWUr is changed where the app needs something it lacks, in UWUr (force disposition of a list
-  so far), with its tests.
+- UWUr is changed where the app needs something it lacks, in UWUr, with its tests: the list's
+  force disposition; each attack pool's expected values and the wounds-lost distribution in a
+  duel's result.
 
 ## Phases
 
 1. **Foundation.** `uwur` installed (`pip install -e ..\UWUr`), `ctx.engine`, the new list
    files (`command_center/lists/store.py`): add from a link, load, delete; the demonstration
    lists as UWUr lists.
-2. **Launcher and Armies Auspex** on the new lists: `engine.duel` (expected values and
-   simulation), `engine.options` for the toggles, `engine.weapons` for the weapons (firing order
-   kept), `Conditions.allocation` for the defender's order.
-3. **Engagement Optimizer**: a unit's "tests" become UWUr situations (flags, optional rules,
-   choices, stratagems); the sweep runs `engine.duel`; the army plan from its results (or
+2. **Launcher and Armies Auspex** on the new lists (done): the Add dialog takes a share link and
+   fetches it on a worker thread; the Auspex runs `engine.duel` (simulated outcomes, each weapon's
+   expected values, the rules applied), offers what `engine.options` says matters (board states on
+   the side they belong to, optional rules, rule choices, stratagems) and the distance, fires the
+   weapons of `engine.weapons` in the order the user sets, and lets the defender order its model
+   types (`Conditions.allocation`). The Optimizer and the Holomap are off in the launcher until
+   their phase.
+   - A unit fights as the list attaches it (Leader and Support from NewRecruit): no other Leader
+     can be tried in its place, and [PRECISION] attacks go where UWUr sends them (no choice).
+   - UWUr simulates in plain Python: 5,000 trials per duel (about a second), against 20,000 before.
+3. **Engagement Optimizer**: a unit's "tests" are saved selections among the options UWUr
+   presents for it (board states, optional rules, rule choices, stratagems), not hand-ticked
+   modifiers; the sweep runs `engine.duel`; the army plan from its results (or
    `engine.allocate`). Saved tests of the old kind can't be carried over.
 4. **Field Holomap and deployment**: models, bases and Movement from UWUr's datasheets; the
    plan's targets from phase 3.

@@ -1,0 +1,73 @@
+{
+ "format": 1,
+ "source": "",
+ "army": {
+  "view": "space_marines/_space_marines",
+  "detachments": [
+   "Gladius Task Force"
+  ],
+  "units": [
+   {
+    "datasheet": "Intercessor Squad",
+    "counts": {
+     "Intercessor Sergeant": 1,
+     "Intercessor": 4
+    },
+    "wargear": {
+     "Intercessor Sergeant": [
+      "Bolt Pistol",
+      "Bolt Rifle",
+      "Thunder Hammer"
+     ],
+     "Intercessor#3": [
+      "Bolt Pistol",
+      "Bolt Rifle",
+      "Grenade Launcher",
+      "Knives and Fists"
+     ]
+    },
+    "attached": [
+     {
+      "datasheet": "Librarian"
+     }
+    ]
+   },
+   {
+    "datasheet": "Company Heroes",
+    "attached": [
+     {
+      "datasheet": "Captain",
+      "wargear": {
+       "Captain": [
+        "Heavy Bolt Pistol",
+        "Master-crafted Power Weapon",
+        "Relic Shield"
+       ]
+      }
+     }
+    ]
+   },
+   {
+    "datasheet": "Incursor Squad",
+    "counts": {
+     "Incursor Sergeant": 1,
+     "Incursor": 4
+    }
+   },
+   {
+    "datasheet": "Redemptor Dreadnought",
+    "wargear": {
+     "Redemptor Dreadnought": [
+      "Redemptor Fist",
+      "Macro Plasma Incinerator",
+      "Onslaught Gatling Cannon",
+      "Storm Bolters"
+     ]
+    }
+   }
+  ],
+  "name": "TestMarines",
+  "points": 645,
+  "force_disposition": "Priority Assets"
+ }
+}

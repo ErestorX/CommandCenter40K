@@ -1,0 +1,98 @@
+{
+ "format": 1,
+ "source": "",
+ "army": {
+  "view": "orks",
+  "detachments": [
+   "War Horde"
+  ],
+  "units": [
+   {
+    "datasheet": "Beast Snagga Boyz",
+    "counts": {
+     "Nob": 1,
+     "Beast Snagga Boy": 9
+    },
+    "wargear": {
+     "Beast Snagga Boy#8": [
+      "Choppa",
+      "Slugga",
+      "Thump Gun"
+     ]
+    },
+    "attached": [
+     {
+      "datasheet": "Beastboss"
+     }
+    ]
+   },
+   {
+    "datasheet": "Meganobz",
+    "counts": {
+     "Meganob": 3
+    },
+    "wargear": {
+     "Meganob": [
+      "Twin Killsaws"
+     ]
+    },
+    "attached": [
+     {
+      "datasheet": "Warboss In Mega Armour"
+     }
+    ]
+   },
+   {
+    "datasheet": "Stormboyz",
+    "counts": {
+     "Nob": 1,
+     "Stormboy": 4
+    },
+    "wargear": {
+     "Nob": [
+      "Slugga",
+      "Power Klaw"
+     ]
+    }
+   },
+   {
+    "datasheet": "Tankbustas",
+    "counts": {
+     "Nob": 1,
+     "Tankbusta": 5
+    },
+    "wargear": {
+     "Tankbusta#0": [
+      "Busta Rokkit Launcha",
+      "Busta Rokkit Launcha",
+      "Gitstikka"
+     ]
+    },
+    "attached": [
+     {
+      "datasheet": "Big Mek With Shokk Attack Gun"
+     }
+    ]
+   },
+   {
+    "datasheet": "Deffkoptas",
+    "counts": {
+     "Deffkoptas": 3
+    }
+   },
+   {
+    "datasheet": "Trukk",
+    "wargear": {
+     "Trukk": [
+      "Spiked Ram",
+      "Dual Big Shoota",
+      "Grabbin' Klaw"
+     ]
+    }
+   }
+  ],
+  "name": "DemOrks",
+  "points": 885,
+  "force_disposition": "Take and Hold"
+ }
+}

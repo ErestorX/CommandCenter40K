@@ -1,5 +1,5 @@
-"""The Armies Auspex, without a screen, on the test fixtures: a unit against another, simulated on a
-worker thread, and what changes the simulation."""
+"""The Armies Auspex, without a screen, on the test fixtures: a unit against another, a UWUr duel on a
+worker thread, and what changes it."""
 import os
 import unittest
 
@@ -7,9 +7,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")       # before Qt starts: 
 
 from PySide6.QtCore import QEventLoop, QTimer
 
-from command_center.core import Modifiers
-from command_center.lists import parse_list
-from tests.helpers import FIXTURE_LIST
+from command_center.lists.store import load_list
+from tests.helpers import FIXTURE_ARMY, FIXTURE_ENEMY
 from tests.test_ui_windows import fixture_context
 
 
@@ -33,11 +32,10 @@ class AuspexTest(unittest.TestCase):
         discover()
         cls.qt = application()
         cls.ctx = fixture_context()
-        cls.ctx.settings.trials = 2_000
+        cls.ctx.settings.duel_trials = 500
         cls.app = App(cls.ctx)
         cls.app.show()
-        army = parse_list(FIXTURE_LIST, cls.ctx.wd)
-        cls.selection = Selection(army, parse_list(FIXTURE_LIST, cls.ctx.wd))
+        cls.selection = Selection(load_list(FIXTURE_ARMY), load_list(FIXTURE_ENEMY))
 
     @classmethod
     def tearDownClass(cls):
@@ -49,10 +47,10 @@ class AuspexTest(unittest.TestCase):
         self.assertTrue(self.simulated())
 
     def simulated(self) -> bool:
-        """Wait for the simulation that was asked for, and for nothing else to be asked."""
+        """Wait for the duel that was asked for, and for nothing else to be asked."""
         win = self.win
-        shown = lambda: not win._timer.isActive() and win.results.status.text() != "Computing…"
-        return wait_until(shown)
+        shown = lambda: not win._timer.isActive() and win.results.status.text() not in ("", "Computing…")
+        return wait_until(shown, 30)
 
     def again(self) -> bool:
         self.win.results.status.setText("Computing…")
@@ -63,115 +61,128 @@ class AuspexTest(unittest.TestCase):
         self.assertIn("simulated attacks", r.status.text())
         self.assertIn("→", r.title_lbl.text())
         self.assertIsNotNone(r.result)
-        self.assertEqual(r.result.trials, 2_000)
+        self.assertEqual(r.result.sim["trials"], 500)
         self.assertNotEqual(r.cards["dmg"][0].text(), "–")
+        self.assertIn("pts removed", r.cards["wipe"][1].text())
         self.assertGreater(len(r.breakdown.keys()), 0)
         self.assertTrue(r.chart_title.text())
         self.assertFalse(r.chart.grab().isNull())
 
     def test_units_and_models(self):
         left = self.win.left
-        self.assertIsNotNone(left.unit)
-        self.assertEqual(left.units_tree.selected_key(), left.unit.uid)
+        self.assertEqual(left.units_tree.selected_key(), left.index)
         self.assertEqual(len(left.units_tree.keys()), len(left.army.units))
+        self.assertTrue(left.army.units[left.index].attached)               # a unit with its Leader first
         self.assertGreater(len(left.models_tree.keys()), 0)
-        other = next(u for u in left.army.units if u.datasheet and u.uid != left.unit.uid)
-        left.units_tree.select(other.uid)
+        left.units_tree.select(3)
         left.on_unit()
-        self.assertIs(left.unit, other)
+        self.assertEqual(left.index, 3)
         self.assertTrue(self.again())
-        self.assertIn(other.label, self.win.results.title_lbl.text())
+        self.assertIn(left.army.labels[3], self.win.results.title_lbl.text())
 
     def test_phase_and_weapons(self):
         win, left = self.win, self.win.left
-        ranged = len(left.phase_loads())
+        ranged = left.selected_weapons()
+        self.assertTrue(ranged)
         win.set_phase("fight")
         self.assertTrue(win.results.phase_buttons["fight"].isChecked())
-        self.assertTrue(all(ld.weapon.melee for ld in left.phase_loads()))
+        self.assertTrue(all(w.melee for w in left.choices))
         self.assertTrue(self.again())
         win.results.phase_buttons["shooting"].click()
         self.assertEqual(win.phase, "shooting")
-        self.assertEqual(len(left.phase_loads()), ranged)
-        for row in range(len(left.phase_loads())):               # every weapon switched off
-            if left.checked[left.phase_loads()[row].source, left.phase_loads()[row].weapon.name]:
+        self.assertEqual(left.selected_weapons(), ranged)                   # what was ticked stays
+        for row, (w, prof) in enumerate(left._rows()):                      # every weapon switched off
+            if left.checked[w.name, prof]:
                 left.toggle_weapon(row)
-        self.assertEqual(left.selected_loads(), [])
+        self.assertEqual(left.selected_weapons(), [])
         self.assertTrue(self.again())
         self.assertIn("No ranged weapons selected", win.results.status.text())
         self.assertIsNone(win.results.result)
 
-    def test_modifiers(self):
-        left, right = self.win.left, self.win.right
-        left.checks["add_lethal_hits"].setChecked(True)
-        left.checks["add_lance"].setChecked(True)
-        left.checks["charged"].setChecked(True)
-        left.fields["extra_attacks"][0].setText("+1")
-        left.fields["extra_strength"][0].setText("x")             # not a number: shown as such, and ignored
-        left._range_box.setEditText('12"')
-        right.checks["cover"].setChecked(True)
-        right.vars["feel_no_pain"]                                # a drop-down's value is read from it
-        m = Modifiers()
-        left.apply_mods(m)
-        right.apply_mods(m)
-        self.assertTrue(m.add_lethal_hits and m.cover)
-        self.assertTrue(m.add_lance and m.charged)
-        self.assertEqual((m.effective_range, m.extra_strength), (12.0, 0))
-        self.assertEqual(left.fields["extra_strength"][0].property("state"), "bad")
-        self.assertEqual(left.fields["extra_attacks"][0].property("state"), "")
-        self.assertFalse(left._spotted.isEnabled())
-        left.checks["not_visible"].setChecked(True)
-        self.assertTrue(left._spotted.isEnabled())
-        left._spotted.setChecked(True)
-        left.checks["not_visible"].setChecked(False)
-        self.assertFalse(left._spotted.isChecked())               # "Spotted" goes with a target that is not visible
+    def test_profiles_of_a_weapon_are_exclusive(self):
+        left = self.win.left
+        rows = left._rows()
+        multi = next(i for i, (w, _) in enumerate(rows) if len(w.profiles) > 1)
+        w = rows[multi][0]
+        other = next(i for i, (x, p) in enumerate(rows) if x is w and not left.checked[x.name, p])
+        left.toggle_weapon(other)
+        self.assertEqual([p for p in w.profiles if left.checked[w.name, p]], [rows[other][1]])
+        self.assertIn(w.arg(rows[other][1]), left.selected_weapons())
+
+    def test_what_the_matchup_offers(self):
+        win, left, right = self.win, self.win.left, self.win.right
+        self.assertIn("flag:attacker.remained_stationary", left.offered)
+        self.assertIn("flag:target.in_cover", right.offered)                # the target's states, on its side
+        self.assertFalse(any(k.startswith("flag:target.") for k in left.offered))
+        self.assertIn("strat:Command Re-Roll", left.offered)
+        left._ticked("flag:attacker.remained_stationary", True)
+        right._ticked("flag:target.in_cover", True)
+        right._ticked("flag:target.not_offered", True)                      # remembered, not used
+        self.assertEqual(win.conditions().flags, ["attacker.remained_stationary", "target.in_cover"])
+        left._ticked("strat:Command Re-Roll", True)
+        self.assertEqual(left.side().stratagems, ["Command Re-Roll"])
+        rule = next(k[7:] for k in left.offered if k.startswith("choice:"))
+        left._chose(rule, "devastator")
+        self.assertEqual(left.side().selections[rule], "devastator")
+        left._ticked("rule:Force Dome", True)
+        self.assertIn("Force Dome", left.side().activated)
         self.assertTrue(self.again())
-        self.assertIn("cover", self.win.results.status.text())
+        self.assertIn("simulated attacks", win.results.status.text())
+        win.set_phase("fight")                                              # offered again: still ticked
+        self.assertIn("strat:Command Re-Roll", left.ticked)
+        left._range_box.setEditText('12"')
+        self.assertEqual(left.distance(), 12.0)
+        left._range_box.setEditText("x")
+        self.assertIsNone(left.distance())                                  # not a distance: none
 
     def test_allocation_order(self):
-        right = self.win.right
+        win, right = self.win, self.win.right
         keys = right.alloc_tree.keys()
-        self.assertEqual(keys, right.order_keys)
-        if len(keys) < 2:
-            self.skipTest("the fixture's defender is a single model")
+        self.assertEqual(keys, right.order)
+        self.assertGreater(len(keys), 1)
         right.alloc_tree.move_row(keys[-1], 0)                    # as a drag to the top would
-        self.assertEqual(right.order_keys, [keys[-1]] + keys[:-1])
+        self.assertEqual(right.order, [keys[-1]] + keys[:-1])
         self.assertEqual(right.alloc_tree.topLevelItem(0).text(0), "1")
+        self.assertEqual(win.conditions().allocation, right.order)
         right._reset_order()
-        self.assertEqual(right.order_keys, keys)
+        self.assertEqual(right.order, keys)
 
     def test_firing_order(self):
         win, left = self.win, self.win.left
-        loads = left.phase_loads()
-        if len(loads) < 2:
-            self.skipTest("the fixture's attacker has a single weapon in this phase")
-        listed = [ld.weapon.name for ld in loads]
-        left.weapons_tree.move_row(len(loads) - 1, 0)             # as a drag to the top would
-        self.assertEqual([ld.weapon.name for ld in left.phase_loads()], [listed[-1]] + listed[:-1])
-        self.assertEqual(left.weapons_tree.keys(), list(range(len(loads))))       # rows numbered again
-        on = [ld.weapon.name for ld in left.selected_loads()]
+        listed = left.selected_weapons()
+        self.assertGreater(len(listed), 1)
+        rows = left._rows()
+        last = max(i for i, (w, p) in enumerate(rows) if w.arg(p) == listed[-1])
+        left.weapons_tree.move_row(last, 0)                       # as a drag to the top would
+        self.assertEqual(left.selected_weapons(), [listed[-1]] + listed[:-1])
         self.assertTrue(self.again())
-        self.assertEqual([w.name for w in win.results.result.weapons], on)     # fired, and shown, in that order
+        fired = [p["weapon"] for p in win.results.result.pools]
+        self.assertTrue(fired[0].startswith(listed[-1].split(":")[0]))     # fired, and shown, in that order
         left._reset_weapon_order()
-        self.assertEqual([ld.weapon.name for ld in left.phase_loads()], listed)
+        self.assertEqual(left.selected_weapons(), listed)
 
     def test_swap(self):
         win = self.win
-        before = (win.left.unit.label, win.right.unit.label)
+        before = (win.left.name, win.right.name)
         win.set_phase("fight")
         win.swap()
         self.assertEqual((win.left.role, win.right.role), ("attacker", "defender"))
-        self.assertEqual((win.left.unit.label, win.right.unit.label), before[::-1])
+        self.assertEqual((win.left.name, win.right.name), before[::-1])
         self.assertTrue(win.results.phase_buttons["fight"].isChecked())      # the phase stays
         self.assertTrue(self.again())
         self.assertIn("simulated attacks", win.results.status.text())
 
     def test_rules_windows_open(self):
         from command_center.ui.richtext import RichTextWindow
-        self.win.left._show_abilities()
+        from command_center.ui.views.rules import show_list_rules
+        self.win.left._show_rules()
+        show_list_rules(self.win, self.ctx.engine, self.win.right.army)
         shown = self.win.findChildren(RichTextWindow)
-        self.assertEqual(len(shown), 1)
-        self.assertIn(self.win.left.unit.label, shown[0].windowTitle())
-        shown[0].close()
+        self.assertEqual(len(shown), 2)
+        self.assertIn(self.win.left.name, shown[0].windowTitle())
+        self.assertIn("Orks", shown[1].windowTitle())
+        for w in shown:
+            w.close()
 
 
 if __name__ == "__main__":
