@@ -86,9 +86,6 @@ class StoreTest(unittest.TestCase):
         self.assertEqual(load_list(saved.path).source, link)
         with self.assertRaisesRegex(ValueError, "already a list"):
             add_from_link(engine, link, "my orks", self.dir)
-        (self.dir / "Old.txt").write_text("a text export", encoding="utf-8")
-        with self.assertRaisesRegex(ValueError, "already a list"):
-            add_from_link(engine, link, "Old", self.dir)
         with self.assertRaisesRegex(ValueError, "link"):
             add_from_link(engine, "nope nope", "Other", self.dir)
         self.assertEqual(len(engine.asked), 1)

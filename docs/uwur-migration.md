@@ -50,15 +50,23 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    rows name their units as the army plans do, so the plan's arrows follow. Games saved for the
    `.txt` lists stay with those lists. Every tool is on UWUr: the launcher's "not migrated yet"
    switch is gone.
-5. **Rules views** from UWUr: `engine.rules(side)` (abilities, army and detachment rules,
-   enhancements, with their source), detachments, stratagems.
-6. **Clean-up**: Wahapedia's unit tables, `command_center/core` (engine, modifiers, models,
-   keywords), list linking and the text parser go; `fetch` keeps the missions. README.
+5. **Rules views** (done, with phase 6): the eye buttons' windows are UWUr's
+   (`command_center/ui/views/rules.py`): the army rules a list's units use, its detachments
+   (rules, enhancements, stratagems), the core stratagems, and a unit's datasheets (models, core
+   and faction abilities, abilities, the wargear abilities its models carry, its enhancements,
+   keywords), each rule saying whether the simulation applies it in full, in part or not.
+6. **Clean-up** (done): the app's engine (`command_center/core`), Wahapedia's unit tables and
+   rules book, the text-list parser and its linking, and the `show` / `fight` commands are gone.
+   `fetch` downloads the missions and the layouts only (still into `wahapedia_data/`); the app
+   starts without them, and without a connection. The packaged app carries UWUr and its
+   database. READMEs, screenshots (`scripts/readme_screenshots.py`) and credits are UWUr's.
 
 ## Open points
 
 - **Release builds** install `requirements.txt` on GitHub's machines, which can't see `..\UWUr`:
   UWUr needs a remote (a GitHub repository, pinned by tag in `requirements.txt`) before the
-  branch can be released.
-- Saved work (tests, army plans, games) names units by the old lists' labels: what can be kept
-  is decided tool by tool.
+  branch can be released. The workflow then bundles it (`--collect-submodules uwur`, its
+  database as `uwur/_db`); a local PyInstaller build made that way starts and finds it.
+- UWUr's changes made for the app (listed under Decisions) are in `..\UWUr`, not committed there.
+- UWUr simulates in plain Python: the Auspex runs 5,000 trials and the Optimizer 1,000 to
+  10,000 (2,000 by default), against 20,000 with the app's old numpy engine.

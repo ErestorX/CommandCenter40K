@@ -16,9 +16,8 @@ from pathlib import Path
 
 from uwur.api import ArmyList, Side, UnitSpec
 
-from command_center.lists.library import clean_name, name_problem
+from command_center.lists.library import SUFFIX, clean_name, name_problem
 
-SUFFIX = ".json"
 FORMAT = 1             # of the file; a file of a later format is refused rather than misread
 
 
@@ -112,13 +111,13 @@ def add_from_link(engine, link: str, name: str, lists_dir: Path) -> SavedList:
     """Fetch a shared NewRecruit list and save it as <lists_dir>/<name>.json. ValueError when the name
     or the link is wrong, or the list can't be read (deleted, private, a faction UWUr doesn't have);
     OSError when NewRecruit can't be reached."""
-    problem = name_problem(name, lists_dir, SUFFIX) or link_problem(link)
+    problem = name_problem(name, lists_dir) or link_problem(link)
     if problem:
         raise ValueError(problem)
     army = engine.load_newrecruit(link)
     if not army.units:
         raise ValueError("No unit found in this list.")
-    return save_list(army, Path(lists_dir) / f"{clean_name(name, SUFFIX)}{SUFFIX}", link.strip())
+    return save_list(army, Path(lists_dir) / f"{clean_name(name)}{SUFFIX}", link.strip())
 
 
 def refetch(engine, saved: SavedList) -> SavedList:

@@ -32,6 +32,7 @@ class OptionsBox(QScrollArea):
         self.ticked: set[str] = set()                # "flag:…", "rule:…", "strat:…"
         self.chosen: dict[str, str | list[str]] = {}
         self.offered: set[str] = set()               # what is shown now
+        self._ticks: dict[str, Tick] = {}            # its tick box, by key
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.NoFrame)
         self._host = QWidget()
@@ -72,6 +73,7 @@ class OptionsBox(QScrollArea):
         col = self._col
         _clear(col)
         self.offered = set()
+        self._ticks = {}
         role = self.role
 
         def section(title: str):
@@ -84,6 +86,7 @@ class OptionsBox(QScrollArea):
             if tip:
                 t.setToolTip(tip)
             t.toggled.connect(lambda on, key=key: self.set_ticked(key, on))
+            self._ticks[key] = t
             col.addWidget(t)
 
         flags = [f for f in opts.flags if flag_side(f) == role]
@@ -135,7 +138,13 @@ class OptionsBox(QScrollArea):
 
     # ---------------- changed by the user (or a test) ----------------
     def set_ticked(self, key: str, on: bool):
+        """Tick or untick one (by the user, or from here: its box follows)."""
         (self.ticked.add if on else self.ticked.discard)(key)
+        box = self._ticks.get(key)
+        if box is not None and box.isChecked() != on:
+            box.blockSignals(True)
+            box.setChecked(on)
+            box.blockSignals(False)
         self.changed.emit(key)
 
     def choose(self, rule: str, value: str):

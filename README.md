@@ -15,8 +15,9 @@ what's the score right now?*
   into their deployment zones: their moves and charges, their lines of sight, the targets your
   plan gave them, and a score sheet that follows the game.
 
-It runs on your own computer, fetches its rules data by itself (from Wahapedia), and remembers
-your work between sessions.
+It runs on your own computer, comes with the rules of every faction (UWUr's database, with the
+rules encoded so the simulations apply them), fetches the missions by itself, and remembers your
+work between sessions.
 
 ![The launcher](assets/screenshots/launcher.png)
 
@@ -37,7 +38,8 @@ and saved work are in `~/Library/Application Support/Command Center 40K`.
 On both, when a new version is out, the app offers to install it at start-up: say yes and it comes back updated, with your lists and saved work as they were.
 
 **From the source:** you need a recent Python 3 (it is developed on 3.14); its windows are made
-with Qt (PySide6), which the first line below installs.
+with Qt (PySide6), and its rules come from UWUr, which the first line below installs: UWUr's
+folder has to be next to this one (`../UWUr`).
 
 ```bash
 pip install -r requirements.txt
@@ -48,24 +50,28 @@ The app comes with two small demonstration lists, DemOrks and TestMarines, and w
 already saved for them (Optimizer tests, an army plan, Estimates), so every tool has something
 to show straight away.
 
-The first time it starts, the app downloads what it needs from Wahapedia: give it a minute.
-After that it checks for new data once a day at start-up, and simply carries on with what it
-has if you are offline.
+The first time it starts, the app downloads the mission deck (from Wahapedia) and the
+battlefield layouts: give it a minute. After that it checks for new ones once a day at start-up,
+and simply carries on with what it has if you are offline. The army rules come with the app.
 
-Versions 1.1.2 and 1.1.3 also downloaded BSData's files, into `wahapedia_data/bsdata`. BSData's
-repositories were taken down from GitHub in November 2026 after a DMCA notice from Games
-Workshop, and the app now reads Wahapedia alone: that folder is no longer used and can be
-deleted.
+**Coming from an earlier version?** The app no longer reads Wahapedia's army data, nor the
+NewRecruit text exports: add your lists again from their NewRecruit link (below). The `.txt`
+files in `lists/`, and in `wahapedia_data/wh40k11ed` the folders `raw`, `archive` and `json` (and
+`wahapedia_data/bsdata`, from versions 1.1.2 and 1.1.3), are no longer used and can be deleted.
+The Engagement Optimizer's tests of hand-picked modifiers can't be carried over either: a unit
+that had some starts again from a single test.
 
 ### Bringing your lists in
 
-Lists come from [NewRecruit](https://www.newrecruit.eu). In the launcher, click **Add...** and
-follow the note in the dialog:
+Lists come from [NewRecruit](https://www.newrecruit.eu), by their share link. In the launcher,
+click **Add...** and follow the note in the dialog:
 
-1. In NewRecruit, when the list is finished, click **Export**, then **Text export**
-2. Export Format: **NR**
-3. Tick all the Content options
-4. **Copy to clipboard**, paste it in the dialog, and give the list a new name
+1. In NewRecruit, when the list is finished, open the list's menu, then **Share**
+2. Copy the link (`https://www.newrecruit.eu/app/list/...`)
+3. Paste it in the dialog, and give the list a new name
+
+The app fetches the list and keeps it: it loads the same way afterwards, offline too. The
+launcher's preview says if anything in the list didn't match UWUr's data, or if its points differ.
 
 ![Adding a list](assets/screenshots/add-list.png)
 
@@ -77,9 +83,9 @@ removed with it. The demonstration lists can't be deleted.
 The list is saved next to the others (in `lists/`) and selected straight away. Pick an attacker
 and a defender, the **⇄** button swaps them, then choose a tool.
 
-One thing worth knowing: the mission tools read the `Force Disposition:` line of your list
-(Take and Hold, Purge the Foe, Disruption, Reconnaissance or Priority Assets), so make sure
-NewRecruit exports it.
+One thing worth knowing: the mission tools read the list's Force Disposition (Take and Hold,
+Purge the Foe, Disruption, Reconnaissance or Priority Assets), so make sure the list has one in
+NewRecruit.
 
 ## The tools
 
@@ -91,21 +97,26 @@ rather than just an average.
 
 ![Armies Auspex](assets/screenshots/armies-auspex.png)
 
-- Add the Leader or Support character that joins the unit, switch between Shooting and Fight.
-- Tick any buff or debuff on either side: +1 to hit, re-rolls, Lethal Hits, cover, Feel No
-  Pain... and give the distance to the target, which decides which weapons are in range and
-  whether Rapid Fire or Melta apply. Tick *Has Charged* when the unit charged this turn: Lance
-  weapons then get +1 to wound. The numbers update as you tick.
+- A unit fights with the Leader and Support characters its list attaches to it. Switch between
+  Shooting and Fight.
+- The units' own rules, their army's and their detachment's are applied for you. Each side
+  shows what else matters in this matchup, to tick: the board state (*remained stationary*,
+  *charged*, *in cover*, *on an objective*...), the optional rules being used, the rules' choices
+  (a Combat Doctrine, an Order...) and the stratagems that change the attack. Give the distance
+  to the target: weapons out of range don't fire, and half-range rules apply when close enough.
+  The numbers update as you tick.
 - Untick weapons you wouldn't fire, drag the attacker's weapons to change the order they fire
   in, and drag the defender's models to change who takes the wounds first. The table under the
-  chart follows the firing order.
-- The little eye icons open the army's rules and stratagems, or a unit's abilities.
+  chart follows the firing order; hover a weapon to see the rules applied to it.
+- The little eye icons open the army's rules, detachments and stratagems, or a unit's
+  abilities, each saying whether the simulation applies it fully, in part or not.
 
 ### Engagement Optimizer - every unit against every unit
 
 The Auspex, for whole armies. Tick the units you care about, give each a few "tests" (a
-combination of modifiers: *re-roll 1s and Lethal Hits*, *in cover with a 5+ Feel No Pain*...),
-press **Cogitate**, and it plays every attacker test against every defender test.
+selection among what the Auspex would offer it: *remained stationary and Command Re-Roll*, *in
+cover*, *charged, at 6"*...), press **Cogitate**, and it plays every attacker test against every
+defender test.
 
 ![Engagement Optimizer](assets/screenshots/engagement-optimizer.png)
 
@@ -182,8 +193,8 @@ layouts of that matchup. Battlefield Dominance's is there when the Cogitator ope
   both in `~/Library/Application Support/Command Center 40K`).
 - The numbers come from a simulation (thousands of dice rolls per matchup), so they are very
   close to the true odds but can move by a decimal from one run to the next.
-- Not every special rule is simulated: when a unit has an ability the app doesn't model, the
-  Auspex lists it at the bottom of that army's panel.
+- Not every special rule is simulated: the rules windows (the eye icons) say which ones are, in
+  full or in part.
 - Each tool has a **← Command Center** button to come back and pick other lists.
 
 Curious about how it works, or want to add a tool? The technical notes are in
@@ -191,6 +202,7 @@ Curious about how it works, or want to add a tool? The technical notes are in
 
 ## Credits
 
-Army data, rules, stratagems and missions from [Wahapedia](https://wahapedia.ru); battlefield
-layouts from the Event Companion via [Rapid Ingress](https://rapidingress.com). Rules, names and
-stats are © Games Workshop. This is a fan-made tool, not affiliated with Games Workshop.
+Army data, rules and stratagems from UWUr, the rules engine this app is built on, which imports
+them from [Wahapedia](https://wahapedia.ru); missions from Wahapedia; battlefield layouts from the
+Event Companion via [Rapid Ingress](https://rapidingress.com). Rules, names and stats are © Games
+Workshop. This is a fan-made tool, not affiliated with Games Workshop.

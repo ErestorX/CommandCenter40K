@@ -31,6 +31,8 @@ jobs:
           python-version: "3.14"
           cache: pip
 
+      # UWUr (the rules engine) comes from requirements.txt; its database goes inside the app, where
+      # uwur.db.default_root looks first (uwur/_db).
       - name: Install
         run: python -m pip install -r requirements.txt pyinstaller
 
@@ -47,8 +49,10 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           Set-Content version.txt $env:GITHUB_REF_NAME -Encoding ascii
+          $db = python -c "from uwur.db import default_root; print(default_root())"
           python -m PyInstaller main.py --name "$env:APP_NAME" --windowed --noconfirm `
-            --collect-submodules command_center --exclude-module tkinter --icon assets/icon/icon.ico `
+            --collect-submodules command_center --collect-submodules uwur --add-data "${db}:uwur/_db" `
+            --exclude-module tkinter --icon assets/icon/icon.ico `
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" `
             --add-data "assets/demo:assets/demo" --add-data "assets/licenses:licenses" --add-data "version.txt:."
           # what Qt brings that the app never uses: software OpenGL, and its own messages in other languages
@@ -83,8 +87,10 @@ jobs:
         run: |
           echo "$GITHUB_REF_NAME" > version.txt
           python -m pip install certifi
+          db=$(python -c "from uwur.db import default_root; print(default_root())")
           python -m PyInstaller main.py --name "$APP_NAME" --windowed --noconfirm \
-            --collect-submodules command_center --exclude-module tkinter --collect-data certifi \
+            --collect-submodules command_center --collect-submodules uwur --add-data "$db:uwur/_db" \
+            --exclude-module tkinter --collect-data certifi \
             --icon assets/icon/icon.icns --osx-bundle-identifier com.erestorx.commandcenter40k \
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" \
             --add-data "assets/demo:assets/demo" --add-data "assets/licenses:licenses" \
@@ -110,7 +116,7 @@ jobs:
           alive=no; kill -0 $pid 2>/dev/null && alive=yes
           kill $pid 2>/dev/null || true
           [ "$alive" = yes ] || { echo "The built app did not stay up"; exit 1; }
-          ls "$home/lists"/*.txt > /dev/null || { echo "The built app did not install its lists"; exit 1; }
+          ls "$home/lists"/*.json > /dev/null || { echo "The built app did not install its lists"; exit 1; }
           [ -f "$home/user_data/test_plans.json" ] || { echo "The built app did not install its demonstration work"; exit 1; }
           [ -f "$home/wahapedia_data/wh40k11ed/manifest.json" ] || { echo "The built app did not fetch its data"; exit 1; }
 

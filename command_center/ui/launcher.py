@@ -296,7 +296,7 @@ class AddListDialog(QDialog):
         if self.task is not None:                               # already fetching
             return
         link, name = self.link.text().strip(), self.name.text()
-        problem = link_problem(link) or name_problem(name, LISTS_DIR, SUFFIX)
+        problem = link_problem(link) or name_problem(name, LISTS_DIR)
         if problem:
             self.problem.setText(problem)
             return

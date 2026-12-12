@@ -1,7 +1,7 @@
-"""The folder of army lists: adding one from its pasted text, under a new name, and deleting one.
+"""The folder of army lists: naming a new one (command_center.lists.store saves it from its NewRecruit link),
+and deleting one.
 
-    problem = name_problem("My list", lists_dir) or text_problem(text, wd)      # None: fine
-    path = save_list(text, "My list", lists_dir)
+    problem = name_problem("My list", lists_dir)      # None: fine
     if can_delete(path, lists_dir):
         delete_list(path, lists_dir)
 
@@ -12,15 +12,13 @@ forgets it.
 from __future__ import annotations
 
 import shutil
-import tempfile
 from pathlib import Path
 
 from command_center import config
-from command_center.data.wahapedia import Wahapedia
 
 FORBIDDEN = '\\/:*?"<>|'          # not allowed in a file name
 DEMO_LISTS = ("DemOrks.json", "TestMarines.json")   # the demonstration lists, by file name
-LIST_SUFFIXES = (".txt", ".json")       # NewRecruit text exports (before UWUr), lists from a NewRecruit link
+SUFFIX = ".json"                        # a list saved from a NewRecruit link (the text exports of before UWUr aren't read)
 
 
 def in_folder(path: Path, lists_dir: Path) -> bool:
@@ -39,7 +37,7 @@ def is_demo(path: Path, lists_dir: Path) -> bool:
 def can_delete(path: Path, lists_dir: Path) -> bool:
     """A list of the user's own, in the lists folder: not a demonstration list, not a file from elsewhere."""
     path = Path(path)
-    return path.suffix.lower() in LIST_SUFFIXES and path.is_file() and in_folder(path, lists_dir) and not is_demo(path, lists_dir)
+    return path.suffix.lower() == SUFFIX and path.is_file() and in_folder(path, lists_dir) and not is_demo(path, lists_dir)
 
 
 def delete_list(path: Path, lists_dir: Path, remove=None) -> None:
@@ -51,42 +49,24 @@ def delete_list(path: Path, lists_dir: Path, remove=None) -> None:
     (remove or Path.unlink)(path)
 
 
-def clean_name(name: str, suffix: str = ".txt") -> str:
-    """A list's name as typed: trimmed, without the file's suffix (".txt") the user may have added."""
+def clean_name(name: str) -> str:
+    """A list's name as typed: trimmed, without the file's suffix (".json") the user may have added."""
     name = " ".join(name.split())
-    return name[:-len(suffix)].rstrip() if name.lower().endswith(suffix) else name
+    return name[:-len(SUFFIX)].rstrip() if name.lower().endswith(SUFFIX) else name
 
 
-def name_problem(name: str, lists_dir: Path, suffix: str = ".txt") -> str | None:
+def name_problem(name: str, lists_dir: Path) -> str | None:
     """What is wrong with a name for a new list (None: nothing). It has to be new: a list is never
-    saved over another one, of either kind (text export or NewRecruit link)."""
-    name = clean_name(name, suffix)
+    saved over another one."""
+    name = clean_name(name)
     if not name:
         return "Give the list a name."
     bad = sorted(set(name) & set(FORBIDDEN))
     if bad or name.endswith(".") or any(ord(ch) < 32 for ch in name):
         return "A name can't contain  " + " ".join(bad or ["a final dot or control characters"])
-    taken = ({p.stem.lower() for p in Path(lists_dir).iterdir() if p.suffix.lower() in LIST_SUFFIXES}
-             if Path(lists_dir).exists() else set())
+    taken = {p.stem.lower() for p in Path(lists_dir).glob(f"*{SUFFIX}")} if Path(lists_dir).exists() else set()
     if name.lower() in taken:
         return f'There is already a list named "{name}": give it a new name.'
-    return None
-
-
-def text_problem(text: str, wd: Wahapedia) -> str | None:
-    """What is wrong with a pasted list (None: nothing): empty, not a format the app reads, or without units."""
-    from command_center.lists import parse_list
-    if not text.strip():
-        return "Paste the list's text first."
-    try:
-        with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / "pasted.txt"
-            path.write_text(text, encoding="utf-8")
-            army = parse_list(path, wd)
-    except Exception as e:  # noqa: BLE001 - whatever the parser trips on, the user is told
-        return f"This doesn't read as a NewRecruit text export ({e})."
-    if not army.units:
-        return "No unit found in this text: is it NewRecruit's text export, in the NR format?"
     return None
 
 
@@ -110,15 +90,3 @@ def install_demo() -> None:
     Estimates: assets/demo/user_data), for as long as the user has no saved work of their own."""
     install_folder(config.BUNDLED_LISTS_DIR, config.LISTS_DIR)
     install_folder(config.DEMO_USER_DATA_DIR, config.USER_DATA_DIR)
-
-
-def save_list(text: str, name: str, lists_dir: Path) -> Path:
-    """Save a list's text as <lists_dir>/<name>.txt. ValueError if the name isn't a new, valid one."""
-    problem = name_problem(name, lists_dir)
-    if problem:
-        raise ValueError(problem)
-    lists_dir = Path(lists_dir)
-    lists_dir.mkdir(parents=True, exist_ok=True)
-    path = lists_dir / f"{clean_name(name)}.txt"
-    path.write_text(text.strip() + "\n", encoding="utf-8")
-    return path

@@ -6,32 +6,32 @@ it, see the [README at the root](../README.md). Paths below are from the root of
 ## Running, data, tests
 
 ```bash
-pip install -r requirements.txt        # numpy, and PySide6 (Qt) for the windows
+pip install -r requirements.txt        # numpy, PySide6 (Qt) for the windows, and UWUr from ../UWUr
 python main.py                          # the app (run_app.bat: the same with .venv, errors -> run_log.txt)
 python -m command_center                # the same
-python -m command_center ui --data DIR  # with a folder of Wahapedia CSVs used as it is (no update check)
 ```
 
-Data: `command_center.data.fetch.update()` downloads Wahapedia's CSV export, the mission deck
-page and Rapid Ingress's layouts into `wahapedia_data/<edition>/` (raw/, json/, missions/,
-manifest.json), only what changed. The app runs it at start-up (`command_center/ui/updater.py`)
-when the manifest's `checked_at` is more than 24 hours old or there is no data, with one attempt
-and 20 seconds per request; a failure leaves everything as it is and the app starts with the
-data on disk. From the command line (three attempts, 60 seconds):
+Rules: UWUr (`../UWUr`, the `uwur` package, installed editable by requirements.txt) is the basis
+of every rules reference and every mathhammer: its database (datasheets, detachments,
+enhancements, stratagems, with their rules encoded) and its engine (`uwur.api.Engine`: duel,
+options, weapons, build). The app holds one engine for its windows (`ctx.engine`) and another for
+the work it does on other threads (`ctx.sim_engine`, one computation at a time under
+`ctx.sim_lock`: a simulation changes the units it runs on while it goes). How the app came to
+it: `docs/uwur-migration.md`. UWUr's own documentation: `../UWUr/docs/api.md`.
+
+Data: `command_center.data.fetch.update()` downloads the mission deck page (Wahapedia) and
+Rapid Ingress's layouts into `wahapedia_data/<edition>/` (missions/, manifest.json), only what
+changed. The app runs it at start-up (`command_center/ui/updater.py`) when the manifest's
+`checked_at` is more than 24 hours old or there is no data, with one attempt and 20 seconds per
+request; a failure leaves everything as it is and the app starts with what is on disk (the
+mission tools have nothing to show without it; the others don't need it). From the command line
+(three attempts, 60 seconds):
 
 ```bash
 python -m command_center fetch                  # what the app does at start-up
 python -m command_center fetch --force          # download and rebuild even if unchanged
-python -m command_center fetch --no-missions    # CSVs only
 python -m command_center fetch --from-dir DIR   # from files saved by hand
-python -m command_center fetch --rebuild-json   # rebuild json/ from what is saved
-```
-
-The engine from the command line:
-
-```bash
-python -m command_center show  --unit "Knight Castellan"
-python -m command_center fight --attacker "Kabalite Warriors" --attacker-models 10                        --defender "Custodian Guard" --defender-models 5 --mod cover
+python -m command_center fetch --rebuild-json   # rebuild missions/json/ from what is saved
 ```
 
 Tests (standard library `unittest`, no extra packages; run_tests.bat writes test_log.txt):
@@ -40,8 +40,9 @@ Tests (standard library `unittest`, no extra packages; run_tests.bat writes test
 python -m unittest discover -s tests -t .
 ```
 
-Packaged app: `.github/workflows/release.yml` builds it with PyInstaller (Python, Qt and
-numpy included) on Windows and on macOS (Apple Silicon), a zip each. Push a tag `vX.Y.Z` and
+Packaged app: `.github/workflows/release.yml` builds it with PyInstaller (Python, Qt, numpy
+and UWUr with its database, in `uwur/_db`, included) on Windows and on macOS (Apple Silicon), a
+zip each. UWUr has to be installable where the build runs (requirements.txt). Push a tag `vX.Y.Z` and
 both zips are attached to a GitHub Release of that name; run the workflow by hand to get them
 as artifacts of the run instead. Each build is started before it is zipped, and nothing is
 released unless both come up. Where things are in the packaged app (`command_center/config.py`):
@@ -103,34 +104,25 @@ run_app.bat               start the app with .venv, errors -> run_log.txt
 command_center/
   config.py               paths (project, data, lists), edition, attribution
   release.py              the packaged app's own updates: latest release, download, install script
-  context.py              AppContext: loaded data + settings shared by every window
-  cli.py, __main__.py     python -m command_center  ui | fetch | show | fight
-  util.py                 text helpers (norm, strip_html, to_int, clean_glyphs)
-  core/                   rules engine - pure Python/numpy, no files, no UI
-    dice.py               "D6+1" etc.
-    keywords.py           weapon abilities, incl. qualified ones ("Lethal Hits: non-Vehicle")
-    models.py             Weapon, ModelProfile, Unit, WeaponLoad, Target(Group)
-    modifiers.py          everything that can change an attack sequence
-    engine.py             simulate() and allocation (11th-edition save ordering)
+  context.py              AppContext: UWUr's engines, missions, saved work and settings shared by every window
+  cli.py, __main__.py     python -m command_center  ui | fetch
+  util.py                 text helpers (norm, words, clean_glyphs)
+  rules_text.py           UWUr's names and texts as the windows show them (flags, abilities, rules as HTML)
   data/
-    fetch.py              download Wahapedia's CSVs, build json/ tree, check missions and layouts
+    fetch.py              download the mission deck and the layouts, check them for changes
     missions.py           Wahapedia mission deck page -> missions/json/: Force Dispositions,
                           primary and secondary missions
     layouts.py            Rapid Ingress layout data -> missions/json/layouts.json: the 45
                           layouts (deployment zones, objectives, terrain) per disposition pairing
-    wahapedia.py          CSVs -> Unit objects
-    rules.py              army rules, detachments, stratagems, abilities (lazy)
     missionbook.py        primary missions and layouts from missions/json (lazy), per disposition pairing
   lists/
-    registry.py           pluggable list formats
-    library.py            the lists folder: a pasted list checked and saved under a new name, a list deleted;
-                          which lists are the demonstration ones (DEMO_LISTS)
-    newrecruit.py         NewRecruit text export
-    model.py              ArmyList / ListUnit (format-independent)
-    linking.py            list -> datasheets, weapon loads, targets
+    store.py              a list saved from a NewRecruit share link: the link and UWUr's ArmyList, as
+                          lists/<name>.json; loaded offline, fetched again on demand
+    library.py            the lists folder: a new list's name, a list deleted; which lists are the
+                          demonstration ones (DEMO_LISTS)
   deploy/                 Field Holomap back end (no UI)
     bases.py              base sizes (inches; estimated when the data has none), unit footprints
-    roster.py             an army as it stands on the table: unit + attached characters, footprint
+    roster.py             an army as it stands on the table, built by UWUr: unit + attached characters, footprint
     placement.py          random spot in a deployment zone, keeping footprints on the board
     movement.py           move / advance / charge rings
     objectives.py         objectives as terrain: touching areas joined, distance to a unit
@@ -141,9 +133,8 @@ command_center/
     territory.py          the line between the two players' territories (the halves holding their zones)
     sight.py              line of sight by ray casting (dense terrain, ruin edges, board edges)
   analysis/               Engagement Optimizer back end (no UI)
-    variants.py           catalogue of attacker / defender modifiers, test packages
-    plan.py               per-unit test plans, saved to user_data/test_plans.json
-    sweep.py              build every test, run them in parallel worker processes
+    plan.py               per-unit test plans (selections among UWUr's options), saved to user_data/test_plans.json
+    sweep.py              build every test, run them as UWUr duels in parallel worker processes
     results.py            filtering, hiding and aggregation (best / average / worst, phase totals)
     assign.py             army plan: a 1st and 2nd target for every attacker
     army_plans.py         saved army plans, one per pair of lists, shared with other windows
@@ -161,8 +152,9 @@ command_center/
     widgets.py            shared widgets: labels and buttons by role, tables, drop-downs, tick boxes
     worker.py             work on another thread, its result back through a signal
     charts.py             painted heatmap, bar chart and stem chart with tooltips
-    richtext.py           Wahapedia HTML -> text window, stratagem cards
-    views/rules.py        army-rules and unit-abilities windows (reusable)
+    richtext.py           HTML -> text window, stratagem cards
+    options.py            what UWUr offers a side in a matchup, as tick boxes (Auspex, Optimizer tests)
+    views/rules.py        UWUr's army-rules and unit-abilities windows (reusable)
     views/scoresheet.py   score sheet parts: two players face to face, the rows of a primary mission
     views/board.py        a battlefield layout drawn as a scene, scaled by its view
     tools/
@@ -185,32 +177,35 @@ assets/demo/user_data/    the work saved for the demonstration lists (tests, arm
                           user_data/ yet (lists.library.install_demo)
 lists/                    your army lists; the ones in the repository are the demonstration lists the app ships with
 user_data/                saved test plans, army plans and Estimates (git-ignored)
-wahapedia_data/           downloaded data (git-ignored)
+wahapedia_data/           downloaded missions and layouts (git-ignored)
+scripts/                  readme_screenshots.py (the root README's pictures), demo_user_data.py (the demo's saved work)
 ```
 
-Dependencies only point downwards: `ui → lists → data → core`. Nothing in `core`
-imports from `data`, `lists` or `ui`, so the engine can be reused (CLI, tests,
-another front end) without Qt.
+Dependencies only point downwards: `ui → analysis / deploy → lists / data → uwur`. Nothing below
+`ui` imports Qt, so the back ends can be reused (tests, another front end) without it.
 
 ## Armies Auspex
 
-One unit (with its Leader and Support characters) against another, simulated again at every
-change: `command_center.core.simulate()` with the trials of `ctx.settings` (20,000). The
-attacker's and defender's modifiers and the weapons ticked make one `Modifiers` set. Maluses
-can be ignored per kind (Skill, hit roll, wound roll): each one is dropped, the bonuses stay.
-Distance rules only come into play with the attacker's **effective range** (`∞` by default:
-every weapon shoots): out-of-range weapons don't shoot, below 2" only [CLOSE-QUARTERS] ones
-do, Rapid Fire and Melta apply within half the weapon's range, Conversion beyond 12", and a
-Hidden defender is not visible from further than its distance (15" unless typed), except to
-attacks that ignore cover. A target
-that is not visible is only shot at by [INDIRECT FIRE] weapons. The defender's additional
-invulnerable save never replaces a better one of its own. The weapons fire in the order of the
-attacker's table (drag to reorder, "Reset order" for the datasheets' order): each one's damage is
-allocated before the next one's, so a weapon fired after the unit's models are worn down can waste
-less of its damage. The wound allocation order is the list on the right (drag to reorder;
-Precision attacks go to the chosen character). Results: expected damage, models slain and the
-chance to destroy the unit, the distribution of models slain, and a line per weapon (attacks,
-hits, wounds, unsaved, damage), in firing order.
+One unit (with the Leader and Support characters its list attaches to it) against another, a
+UWUr duel (`engine.duel`) run again at every change, off the window's thread, with the trials
+of `ctx.settings.duel_trials` (5,000: UWUr simulates in plain Python, about a second). UWUr
+applies the units' own rules, their army's and their detachment's. Each side's panel offers
+what `engine.options` says matters in this matchup (`ui/options.py`): the board states its rules
+test (attacker's states on the attacker's side, the target's on the defender's), its optional
+rules being used, its rules' choices and the stratagems that change the attack. What is ticked
+is kept when the unit or the phase changes, and used for as long as it is offered. The distance
+to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
+weapons out of range and brings half-range rules in.
+
+The attacker's weapons are `engine.weapons`' for the phase (a [CLOSE-QUARTERS] weapon is off by
+default while the unit isn't engaged and has others); one profile of a weapon fires at a time.
+They fire in the order of the attacker's table (drag to reorder, "Reset order" for UWUr's
+order): each one's damage is allocated before the next one's. The defender orders its model
+types for wound allocation (`Conditions.allocation`); CHARACTER models come last, and
+[PRECISION] attacks go where UWUr sends them. Results: expected damage, models slain and the
+chance to destroy the unit (with the points removed), the distribution of models slain, and a
+line per weapon (UWUr's expected attacks, hits, wounds, unsaved, damage), in firing order, its
+tooltip the rules UWUr applied.
 
 ## Disposition Cogitator
 
@@ -250,24 +245,21 @@ that Estimate hasn't been made.
 
 ## Engagement Optimizer
 
-Tick attacking and defending units, then build each unit's tests (Tests tab): tick
-some modifiers and press **Add test**. All ticked modifiers are applied **together**,
-as one test; add as many tests as you like. An attacker test also says which phases
-it runs in (Shooting, Fight or both); a modifier that means nothing in a phase (cover
-in the Fight phase) is dropped there. Ticking a unit gives it a "No modifiers" test;
-unticking it deletes all its tests. The modifiers are those of the Armies Auspex
-(`analysis/variants.py`). The ones that take a value (crit rolls, Sustained Hits, Attacks,
-Strength, AP, Damage, Blast / Cleave, Rapid Fire, Effective range; Hidden distance, Feel No
-Pain and what it is against, additional invulnerable save, Toughness, Save) show it in the
-**Value** column: click it to pick another from the drop-down or type one, which also ticks
-the modifier. In a test such a modifier is written `key=value` (`sustained=D3`, `range=12"`),
-always with the same spelling for the same value. A saved test has the fixed-value modifiers
-of earlier versions rewritten, and loses those that no longer exist.
+Tick attacking and defending units, then build each unit's tests (Tests tab): tick what the
+test is among what UWUr offers the unit against the other list's units (all of them, both
+phases: the same options as the Armies Auspex's), and press **Add test**. Everything ticked is
+used **together**, as one test; add as many tests as you like, and click a saved test to tick
+it again and make another from it. An attacker test also has a distance and says which phases
+it runs in (Shooting, Fight or both); in each phase a test keeps only what that phase offers
+(*remained stationary* in the Fight phase is dropped), which can make two tests the same: they
+are then run once. Ticking a unit gives it a test with nothing selected; unticking it deletes
+all its tests. Tests saved before UWUr (hand-picked modifiers) are dropped when read.
 
-Every attacker test (in each of its phases) is run against every defender test: an
-attacker with {No modifiers: both phases} and {+1 to hit, Re-roll failed wounds: Shooting}
-against a defender with {No modifiers} and {Cover, Feel No Pain 6+} makes 3 x 2 = 6 tests.
-Plans are saved per list file, side and unit.
+Every attacker test (in each of its phases) is run against every defender test, each a UWUr
+duel (`analysis/sweep.py`), in worker processes with an engine each (or on one thread with
+`ctx.sim_engine` when there is one worker): an attacker with {nothing: both phases} and
+{remained stationary, Command Re-Roll: Shooting} against a defender with {nothing} and {in cover}
+makes 3 x 2 = 6 tests. Plans are saved per list file, side and unit.
 
 Results open in their own window. The **Phase** selector shows the Shooting phase,
 the Fight phase, or their **total**: for each pairing, each phase's value (from its
@@ -460,9 +452,9 @@ class GamePlanWindow(ToolWindow):
 
     def __init__(self, app, selection: Selection):
         super().__init__(app, selection)
-        # self.ctx.wd       -> datasheets / units
-        # self.ctx.rules    -> rules text
-        # self.selection.attacker / .defender -> the two ArmyList objects
+        # self.ctx.engine   -> UWUr's engine: datasheets, rules, options, duels
+        # self.ctx.missions -> missions and layouts
+        # self.selection.attacker / .defender -> the two lists (command_center.lists.store.SavedList)
 
 
 @register_tool("gameplan", "Game plan", "Deployment and objectives for both lists", order=20)
@@ -474,42 +466,17 @@ That's all: the launcher discovers it and shows a **Game plan →** button next 
 **Armies Auspex →**. Reuse `command_center.ui.widgets`, `command_center.ui.theme` and `command_center.ui.views`
 for a consistent look.
 
-## Adding a list format
+## Lists
 
-Write `command_center/lists/<format>.py` with `detect(text) -> bool` and
-`parse(text, path, source) -> ArmyList`, call `register_parser(...)`, and import the
-module in `command_center/lists/__init__.py`. Datasheet linking, weapon loads and targets
-then work unchanged.
+A list comes from a NewRecruit share link (`lists/store.py`): UWUr's importer
+(`Engine.load_newrecruit`) maps it onto UWUr's database (faction, detachments, units with their
+model counts and wargear, Leader and Support attachments, enhancements, Force Disposition) and
+reports what it couldn't match; the app saves the link and that `ArmyList` as `lists/<name>.json`,
+so a list loads offline and the same way every time. The launcher's preview adds UWUr's checks
+(`Engine.validate`: points, detachments, eligibility). A unit of the list (with what is attached
+to it) is a `uwur.api.Side` in a matchup: `army.side(i)`.
 
-Where a list's units come from (`ctx.wd`): Wahapedia's datasheets. NewRecruit names things as
-BSData's files do, which aren't Wahapedia's names, so a list is matched to the data loosely. (The
-app read BSData first in 1.1.2 and 1.1.3; its repositories were taken down in November 2026, see
-`docs/bsdata-study.md`.) A blank base size stays blank (an estimated base is drawn). Who can join
-whom: Wahapedia's table.
+## Engine rules
 
-How a list's names find a Wahapedia datasheet's (`lists/linking.py`, `Unit.profile`):
-- a model line takes the profile of its name, "w/" read as "with"; else the longest profile name
-  it starts with, in whole words ("Intercessor w/ Grenade Launcher": the Intercessor); else the
-  first profile;
-- a weapon matches by name (plural, "– profile" suffix and "A and B" combos allowed); else, if a
-  single weapon fits, the datasheet's name with a qualifier in front ("Astartes Chainsword") or
-  the list's name with its generic "weapon" ("Master-crafted power weapon": the Power Sword);
-- what isn't a weapon is not simulated (`unmatched_gear`). The faction's enhancements, the
-  datasheet's abilities and "Warlord" are expected there (`Unit.other_gear`, never matched
-  loosely); anything else is `unknown_gear`, shown with a ⚠ in the launcher and the Auspex.
-  An enhancement that gives a weapon (Imperium's Sword) is an enhancement only: Wahapedia has no
-  profile for it, so it isn't simulated.
-
-The army rules shown for a list leave out those carried by datasheets it has none of ("Kill
-Team") and other Chapters' (`rules.CHAPTER_RULES`: the data files them all under Space Marines).
-
-## Engine rules (11th edition)
-
-- Benefit of Cover worsens the BS of ranged attacks by 1 (not vs Ignores Cover / Torrent / melee).
-- A unit uses the Toughness of the majority of its non-Character models.
-- Weapons are resolved one after another, in the attacker's firing order.
-- The defender sets the allocation order; Precision attacks go to one chosen Character first.
-- Save rolls for a weapon's attacks are resolved from the lowest result to the highest.
-- Normal damage is resolved before mortal wounds (Devastating Wounds); mortals spill over.
-- [LANCE] gives +1 to the wound roll when the attacker has charged (`Modifiers.charged`). It is had
-  or not: a weapon with its own Lance that is granted it again (`add_lance`) still gets one +1.
+The rules engine is UWUr's: how it resolves an attack (11th edition), and what it does and doesn't
+model, are in `../UWUr/docs` (`api.md`, `encoding.md`, `decisions.md`, `questions.md`).

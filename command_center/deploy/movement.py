@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import re
 
-from command_center.core.dice import Dice
+from uwur.dice import Dice
 
 ADVANCE = Dice.parse("D6")
 CHARGE = Dice.parse("2D6")
@@ -29,13 +29,13 @@ def rings(move: float, show_move: bool, show_advance: bool, show_charge: bool) -
     if show_move and move > 0:
         out.append((f'Move {move:g}"', move))
     if show_advance:
-        out.append((f'Advance {move + ADVANCE.mean:g}"', move + ADVANCE.mean))
+        out.append((f'Advance {move + ADVANCE.mean():g}"', move + ADVANCE.mean()))
     if show_charge:
         if show_advance:
-            total = move + ADVANCE.mean + CHARGE.mean
+            total = move + ADVANCE.mean() + CHARGE.mean()
             out.append((f'Advance + charge {total:g}"', total))
         elif show_move:
-            out.append((f'Move + charge {move + CHARGE.mean:g}"', move + CHARGE.mean))
+            out.append((f'Move + charge {move + CHARGE.mean():g}"', move + CHARGE.mean()))
         else:
-            out.append((f'Charge {CHARGE.mean:g}"', CHARGE.mean))
+            out.append((f'Charge {CHARGE.mean():g}"', CHARGE.mean()))
     return out

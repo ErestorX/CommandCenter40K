@@ -8,8 +8,8 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")       # before Qt starts: 
 from PySide6.QtCore import QPoint, QPointF, Qt
 from PySide6.QtTest import QTest
 
-from command_center.lists import parse_list
-from tests.helpers import FIXTURE_LIST, fixture_wd
+from command_center.lists.store import load_list
+from tests.helpers import FIXTURE_ARMY
 
 
 class PrepareTest(unittest.TestCase):
@@ -172,21 +172,22 @@ class RichTextTest(unittest.TestCase):
         self.assertEqual(w.text.extraSelections(), [])
 
     def test_rules_windows(self):
-        from command_center.data.rules import RulesBook
-        from command_center.ui.views.rules import show_army_rules, show_unit_abilities
-        wd = fixture_wd()
-        army, book = parse_list(FIXTURE_LIST, wd), RulesBook(wd)
-        rules = show_army_rules(None, book, army)
+        from uwur.api import Engine
+
+        from command_center.ui.views.rules import show_list_rules, show_unit_rules
+        engine, army = Engine(), load_list(FIXTURE_ARMY)
+        rules = show_list_rules(None, engine, army)
         self.addCleanup(rules.close)
-        self.assertIn(army.faction, rules.windowTitle())
-        self.assertIn("Army rules", rules.text.toPlainText())
-        units = [u for u in army.units if u.datasheet][:2]
-        abilities = show_unit_abilities(None, book, units)
+        text = rules.text.toPlainText()
+        self.assertIn("Space Marines", rules.windowTitle())
+        for part in ("Army rules", "Detachment: Gladius Task Force", "Core stratagems", "COMMAND RE-ROLL"):
+            self.assertIn(part, text)
+        abilities = show_unit_rules(None, engine, army.side(0), army.labels[0])     # a Librarian leading Intercessors
         self.addCleanup(abilities.close)
         text = abilities.text.toPlainText()
-        for u in units:
-            self.assertIn(u.label, text)
-        self.assertIn("Keywords:", text)
+        self.assertIn(army.labels[0], abilities.windowTitle())
+        for part in ("Intercessor Squad", "Librarian (Leader)", "Keywords:"):
+            self.assertIn(part, text)
 
 
 if __name__ == "__main__":

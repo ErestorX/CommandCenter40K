@@ -14,14 +14,14 @@ from command_center.context import AppContext
 from command_center.data.missionbook import MissionBook
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
-from tests.helpers import FIXTURE_ARMY, FIXTURE_DATA
+from tests.helpers import FIXTURE_ARMY
 from tests.test_holomap import build_json_dir
 
 
 def fixture_context() -> AppContext:
     """The app's context on the fixtures: their missions and layouts, Estimates and games saved in a
     temporary folder."""
-    ctx = AppContext(FIXTURE_DATA)
+    ctx = AppContext(missions_dir=Path(tempfile.mkdtemp()))
     ctx._missions = MissionBook(build_json_dir())
     ctx._estimates = EstimateStore(Path(tempfile.mkdtemp()) / "estimates.json")
     ctx._games = GameStore(Path(tempfile.mkdtemp()))

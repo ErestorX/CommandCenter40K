@@ -2,9 +2,8 @@
 
 Tools should read data through the context rather than loading their own, so everything is loaded once
 and new tools get it for free:
-    ctx.engine   UWUr's engine (uwur.api.Engine): its database and the mathhammer
-    ctx.wd       Wahapedia's data: what lists are parsed and linked with
-    ctx.rules    rules text (abilities, detachments, stratagems...)
+    ctx.engine     UWUr's engine (uwur.api.Engine): its database (army rules, datasheets...) and the mathhammer
+    ctx.missions   the mission deck and the battlefield layouts (command_center fetch)
 """
 from __future__ import annotations
 
@@ -14,11 +13,10 @@ from pathlib import Path
 
 from uwur.api import Engine
 
+from command_center import config
 from command_center.analysis.army_plans import ArmyPlanStore
 from command_center.analysis.plan import PlanStore
 from command_center.data.missionbook import MissionBook
-from command_center.data.rules import RulesBook
-from command_center.data.wahapedia import Wahapedia
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
 
@@ -30,13 +28,13 @@ class Settings:
 
 
 class AppContext:
-    def __init__(self, data_dir: str | Path | None = None, settings: Settings | None = None):
-        self.wd = Wahapedia(data_dir)          # raises FileNotFoundError if no data yet
+    def __init__(self, settings: Settings | None = None, missions_dir: str | Path | None = None):
+        """missions_dir: the mission deck and layouts' JSON (by default where fetch writes them)."""
         self.settings = settings or Settings()
+        self.missions_dir = Path(missions_dir) if missions_dir else config.MISSIONS_DIR
         self._engine: Engine | None = None
         self._sim_engine: Engine | None = None
         self.sim_lock = threading.Lock()        # held while sim_engine computes: one computation at a time
-        self._rules: RulesBook | None = None
         self._missions: MissionBook | None = None
         self._army_plans: ArmyPlanStore | None = None
         self._estimates: EstimateStore | None = None
@@ -60,17 +58,10 @@ class AppContext:
         return self._sim_engine
 
     @property
-    def rules(self) -> RulesBook:
-        """Rules text tables, loaded on first use."""
-        if self._rules is None:
-            self._rules = RulesBook(self.wd)
-        return self._rules
-
-    @property
     def missions(self) -> MissionBook:
         """Primary missions and battlefield layouts (written by `command_center fetch`), loaded on first use."""
         if self._missions is None:
-            self._missions = MissionBook(Path(self.wd.data_dir).parent / "missions" / "json")
+            self._missions = MissionBook(self.missions_dir)
         return self._missions
 
     @property

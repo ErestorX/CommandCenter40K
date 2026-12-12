@@ -116,6 +116,7 @@ class AuspexTest(unittest.TestCase):
         self.assertFalse(any(k.startswith("flag:target.") for k in left.options.offered))
         self.assertIn("strat:Command Re-Roll", left.options.offered)
         left.options.set_ticked("flag:attacker.remained_stationary", True)
+        self.assertTrue(left.options._ticks["flag:attacker.remained_stationary"].isChecked())     # its box follows
         right.options.set_ticked("flag:target.in_cover", True)
         right.options.set_ticked("flag:target.not_offered", True)                      # remembered, not used
         self.assertEqual(win.conditions().flags, ["attacker.remained_stationary", "target.in_cover"])
