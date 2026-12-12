@@ -1,18 +1,17 @@
-"""An army as it stands on the table: one row per unit, Leaders and Support characters merged into
-the unit they join, each with the footprint of all its bases."""
+"""An army as it stands on the table: one row per unit of the list, with the Leaders and Support
+characters the list attaches to it, each with the footprint of all its bases. From UWUr's units."""
 from __future__ import annotations
 
 from dataclasses import dataclass, field
 
+from command_center.analysis.army_plans import units_of
 from command_center.deploy.bases import Base, Footprint, parse_base, unit_footprint
-from command_center.deploy.movement import parse_move
-from command_center.lists import ArmyList, ListUnit, weapon_loads
 
 
 @dataclass
 class RosterRow:
-    key: str                      # stable id within the army ("u3": the row of unit uid 3)
-    units: list[ListUnit]         # the unit first, then what joins it
+    key: str                      # stable id within the army ("u3": the row of the list's 4th unit)
+    units: list[str]              # the names its unit is made of ("Captain", "Company Heroes"), as army plans name them
     name: str
     models: int
     points: int
@@ -23,67 +22,36 @@ class RosterRow:
     characters: list[bool] = field(default_factory=list)            # for each line of bases: a character's (the last models to go)
 
 
-def unit_bases(u: ListUnit) -> list[tuple[Base, int]]:
-    """(base, count) for each model line of a list unit, from its datasheet's model profiles."""
-    ds = u.datasheet
-    if not ds:
-        return [(parse_base(""), u.model_count)]
-    if not u.models:
-        p = ds.models[0]
-        return [(parse_base(p.base, p.W), u.model_count)]
-    out = []
-    for m in u.models:
-        p = ds.profile(m.name)
-        out.append((parse_base(p.base, p.W), m.count))
-    return out
+def unit_bases(built) -> list[tuple[Base, int, bool]]:
+    """(base, count, character) for each model type of a built UWUr unit (uwur.api.BuiltSide), from its
+    datasheets' base sizes."""
+    sizes = {(ds.name, mt.name): mt.base for ds in built.datasheets for mt in ds.models}
+    lines: dict[tuple[str, str], list] = {}
+    for m in built.unit.models:
+        kind = m.name.split("#")[0]
+        key = (m.component, kind)
+        if key in lines:
+            lines[key][1] += 1
+        else:
+            lines[key] = [parse_base(sizes.get(key, ""), m.stat("W") or 1), 1, m.is_character]
+    return [tuple(v) for v in lines.values()]
 
 
-def roster(army: ArmyList, wd) -> list[RosterRow]:
-    joined: dict[int, list[ListUnit]] = {}
-    used: set[int] = set()
-    for u in army.units:
-        if u.is_character:
-            continue
-        for support in (False, True):
-            c = army.default_attached(u, wd, support=support)
-            if c and c.uid not in used:
-                joined.setdefault(u.uid, []).append(c)
-                used.add(c.uid)
+def roster(army, engine) -> list[RosterRow]:
+    """army: a list of command_center.lists.store; engine: UWUr's. A unit UWUr can't build is left out."""
     rows = []
-    for u in army.units:
-        if u.uid in used:
+    for i, name in enumerate(army.labels):
+        try:
+            built = engine.build(army.side(i), army.spec.selections)
+        except ValueError:
             continue
-        group = [u] + joined.get(u.uid, [])
-        name = " + ".join(x.label or x.name for x in group) + ("" if u.datasheet else "  (no datasheet)")
-        lines = [(b, x.is_character) for x in group for b in unit_bases(x)]
-        bases = [b for b, _ in lines]
-        rows.append(RosterRow(f"u{u.uid}", group, name, sum(x.model_count for x in group),
-                              sum(x.points for x in group), unit_footprint(bases), unit_move(group),
-                              weapon_ranges(group), bases, [character for _, character in lines]))
+        lines = unit_bases(built)
+        bases = [(b, n) for b, n, _ in lines]
+        moves = [m.stat("M") or 0 for m in built.unit.models]
+        moving = [m for m in moves if m > 0]
+        ranges = sorted({float(p.range) for m in built.unit.models for w in m.weapons for p in w.profiles
+                         if not p.is_melee and p.range})
+        rows.append(RosterRow(f"u{i}", units_of(name), name, len(built.unit.models), built.points,
+                              unit_footprint(bases), float(min(moving)) if moving else 0.0, ranges, bases,
+                              [c for _, _, c in lines]))
     return rows
-
-
-def unit_move(units: list[ListUnit]) -> float:
-    """The slowest Move among the models fielded (0 if none can move)."""
-    moves = []
-    for u in units:
-        ds = u.datasheet
-        if not ds:
-            continue
-        profiles = [ds.profile(m.name) for m in u.models] if u.models else ds.models[:1]
-        moves += [parse_move(p.M) for p in profiles]
-    moving = [m for m in moves if m > 0]
-    return min(moving) if moving else 0.0
-
-
-def weapon_ranges(units: list[ListUnit]) -> list[float]:
-    """Distinct ranges of the ranged weapons the units carry (melee weapons have none)."""
-    found = set()
-    for u in units:
-        if not u.datasheet:
-            continue
-        for ld in weapon_loads(u):
-            r = parse_move(ld.weapon.range)
-            if not ld.weapon.melee and r > 0:
-                found.add(r)
-    return sorted(found)

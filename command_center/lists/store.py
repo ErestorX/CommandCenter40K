@@ -55,6 +55,14 @@ class SavedList:
         return self.spec.side(unit, **kw)
 
 
+def faction_name(engine, army: SavedList) -> str:
+    """The name of a list's faction ("Space Marines"), from UWUr; its folder if UWUr hasn't it."""
+    try:
+        return engine.faction(army.spec.view).name
+    except ValueError:
+        return army.spec.view
+
+
 def unit_labels(units: list[UnitSpec]) -> list[str]:
     """Display names, told apart when several units share one: "Boyz #1", "Boyz #2"."""
     names = [u.name for u in units]

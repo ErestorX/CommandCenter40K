@@ -9,7 +9,6 @@ os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")       # before Qt starts: 
 
 from PySide6.QtCore import Qt
 from PySide6.QtTest import QTest
-from PySide6.QtWidgets import QPushButton
 
 from command_center.context import AppContext
 from command_center.data.missionbook import MissionBook
@@ -200,13 +199,6 @@ class QtWindowsTest(unittest.TestCase):
         self.assertTrue(wait_until(lambda: dialog.task is None))
         self.assertEqual(saved, [lists / "Mine.json"])
         self.assertEqual(asked[-1], "https://www.newrecruit.eu/app/list/AbCd1")
-
-    def test_tools_not_yet_on_uwur_are_off(self):
-        from command_center.ui.launcher import NOT_MIGRATED, NOT_MIGRATED_TIP
-        launcher = self.app.launcher
-        off = [b for b in launcher.findChildren(QPushButton) if not b.isEnabled() and b.toolTip() == NOT_MIGRATED_TIP]
-        self.assertEqual(len(off), len(NOT_MIGRATED))
-        self.assertNotIn(off[0], launcher.tool_buttons)
 
     def test_update_window_reports_and_closes(self):
         from command_center.ui import updater

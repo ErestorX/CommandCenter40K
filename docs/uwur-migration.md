@@ -44,8 +44,12 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    the old kind are dropped (their unit starts again from one test with nothing selected), and
    so are their weapon choices; the demonstration's saved work is made again by
    `scripts/demo_user_data.py`.
-4. **Field Holomap and deployment**: models, bases and Movement from UWUr's datasheets; the
-   plan's targets from phase 3.
+4. **Field Holomap and deployment** (done): the roster (`command_center/deploy/roster.py`) has a
+   row per unit of the list, with the characters the list attaches to it, built by UWUr: its
+   models, bases (from UWUr's datasheets), slowest Move, ranged weapons' ranges and points. Its
+   rows name their units as the army plans do, so the plan's arrows follow. Games saved for the
+   `.txt` lists stay with those lists. Every tool is on UWUr: the launcher's "not migrated yet"
+   switch is gone.
 5. **Rules views** from UWUr: `engine.rules(side)` (abilities, army and detachment rules,
    enhancements, with their source), detachments, stratagems.
 6. **Clean-up**: Wahapedia's unit tables, `command_center/core` (engine, modifiers, models,

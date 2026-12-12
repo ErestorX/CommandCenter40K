@@ -29,10 +29,6 @@ from command_center.ui.worker import Task
 if TYPE_CHECKING:
     from command_center.ui.app import App
 
-# Tools not yet moved onto UWUr's lists (docs/uwur-migration.md): their buttons stay off on this branch
-NOT_MIGRATED = {"holomap"}
-NOT_MIGRATED_TIP = "Being moved onto UWUr: not available yet on this branch."
-
 DEMO_TAG = "[DEMO]"
 DEMO_TIP = "A demonstration list: it comes with the app, and can't be deleted."
 
@@ -370,11 +366,7 @@ class Launcher(QWidget):
         for tool in needing:
             b = self._tool_button(tool)
             bottom.addWidget(b)
-            if tool.key in NOT_MIGRATED:
-                b.setEnabled(False)
-                b.setToolTip(NOT_MIGRATED_TIP)
-            else:
-                self.tool_buttons.append(b)
+            self.tool_buttons.append(b)
         grid.addLayout(bottom, 3, 0, 1, 3)
         # on its own line: next to the buttons it would be cut short on a narrow window
         credit = label(ATTRIBUTION, "muted")

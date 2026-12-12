@@ -13,8 +13,8 @@ from PySide6.QtTest import QTest
 from command_center.analysis.army_plans import ArmyPlanStore, PlanEntry, PlanTarget, SavedPlan
 from command_center.deploy.games import GameStore
 from command_center.deploy.placement import BOARD_H, BOARD_W
-from command_center.lists import parse_list
-from tests.helpers import FIXTURE_LIST
+from command_center.lists.store import load_list
+from tests.helpers import FIXTURE_ENEMY
 from tests.test_ui_auspex import wait_until
 from tests.test_ui_windows import fixture_context
 
@@ -31,7 +31,7 @@ class HolomapTest(unittest.TestCase):
         cls.app = App(cls.ctx)
         cls.app.resize(1500, 900)
         cls.app.show()
-        cls.selection = Selection(parse_list(FIXTURE_LIST, cls.ctx.wd), parse_list(FIXTURE_LIST, cls.ctx.wd))
+        cls.selection = Selection(load_list(FIXTURE_ENEMY), load_list(FIXTURE_ENEMY))     # Take and Hold, mirrored
 
     @classmethod
     def tearDownClass(cls):
@@ -259,7 +259,7 @@ class HolomapTest(unittest.TestCase):
         win = self.win
         attackers, defenders = self.place()
         rows = win.placed
-        name = lambda key: rows[key].units[0].label or rows[key].units[0].name
+        name = lambda key: rows[key].units[0]
         a, d = name(attackers[0]), name(defenders[0])
         self.ctx.army_plans.put(SavedPlan(self.selection.attacker.path.name, self.selection.defender.path.name,
                                           [PlanEntry(a, [a], PlanTarget(d, [d], 0.5, 40.0), None)], [], {}))
@@ -625,7 +625,7 @@ class HolomapTest(unittest.TestCase):
         self.assertTrue(win.plan_note.isVisibleTo(win))                    # no army plan yet: said so
         attackers, defenders = self.place()
         rows = win.placed
-        name = lambda key: rows[key].units[0].label or rows[key].units[0].name
+        name = lambda key: rows[key].units[0]
         a, d1, d2 = name(attackers[0]), name(defenders[0]), name(defenders[1])
         self.ctx.army_plans.put(SavedPlan(self.selection.attacker.path.name, self.selection.defender.path.name,
                                           [PlanEntry(a, [a], PlanTarget(d1, [d1], 0.5, 40.0), PlanTarget(d2, [d2], 0.3, 20.0))],

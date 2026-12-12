@@ -289,12 +289,12 @@ class HolomapWindow(ToolWindow):
         """Attacker -> target pairs of the army plan, between units placed on the maps."""
         links = []
         if self.plan:
-            defenders = {k: {u.label or u.name for u in row.units}
+            defenders = {k: set(row.units)
                          for k, row in self.placed.items() if k.startswith("defender:")}
             for key, row in self.placed.items():
                 if not key.startswith("attacker:"):
                     continue
-                entry = self.plan.entry_for(row.units[0].label or row.units[0].name)
+                entry = self.plan.entry_for(row.units[0])
                 for rank, target in (("primary", entry and entry.primary), ("secondary", entry and entry.secondary)):
                     if target:
                         hit = next((k for k, labels in defenders.items() if target.units[0] in labels), None)

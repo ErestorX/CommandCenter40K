@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 import numpy as np
+from uwur.api import Engine
 
 from command_center.data.layouts import parse_layouts
 from command_center.deploy import parse_base, unit_footprint
@@ -25,8 +26,8 @@ from command_center.deploy.roster import roster
 from command_center.deploy.territory import territory_line
 from command_center.data.missionbook import MissionBook
 from command_center.data.missions import parse_deck
-from command_center.lists import parse_list
-from tests.helpers import FIXTURES, FIXTURE_LIST, fixture_wd
+from command_center.lists.store import load_list
+from tests.helpers import FIXTURES, FIXTURE_ARMY, FIXTURE_ENEMY
 
 
 def build_json_dir() -> Path:
@@ -82,19 +83,25 @@ class MissionBookTest(unittest.TestCase):
         self.assertEqual((book.layouts_for("Take and Hold", "Take and Hold"), book.dispositions), ([], []))
 
 
+ENGINE = Engine()
+
+
 class RosterTest(unittest.TestCase):
-    def test_leaders_and_support_merge_into_their_unit(self):
-        wd = fixture_wd()
-        rows = roster(parse_list(FIXTURE_LIST, wd), wd)
-        # 5 Intercessors + Captain + Apothecary; 80 + 80 + 70 pts
+    def test_a_unit_with_the_characters_its_list_attaches(self):
+        rows = roster(load_list(FIXTURE_ARMY), ENGINE)
+        # 5 Intercessors led by a Librarian: 160 pts
         r = rows[0]
-        self.assertEqual((r.key, r.name, r.models, r.points),
-                         ("u2", "Intercessor Squad #1 + Captain + Apothecary", 7, 230))
-        self.assertEqual(rows[1].name, "Intercessor Squad #2")
-        self.assertEqual(sum(r.points for r in rows), 300)
-        self.assertEqual(r.footprint.models, 7)
-        # bolt rifles 24", and the attached characters' 18" pistol; melee weapons have no range
-        self.assertEqual((r.ranges, rows[1].ranges), ([18.0, 24.0], [24.0]))
+        self.assertEqual((r.key, r.name, r.units, r.models, r.points),
+                         ("u0", "Librarian + Intercessor Squad", ["Librarian", "Intercessor Squad"], 6, 160))
+        self.assertEqual(sum(r.points for r in rows), 645)
+        self.assertEqual(r.footprint.models, 6)
+        # pistols 12", bolt rifles, the grenade launcher and Smite 24"; melee weapons have no range
+        self.assertEqual(r.ranges, [12.0, 24.0])
+        # bases from UWUr's datasheets: the Intercessors' 32mm, the Librarian's 40mm (a character's)
+        self.assertEqual(sorted((b.text, n, c) for (b, n), c in zip(r.bases, r.characters)),
+                         [("32mm", 1, False), ("32mm", 4, False), ("40mm", 1, True)])
+        trukk = roster(load_list(FIXTURE_ENEMY), ENGINE)[-1]
+        self.assertTrue(trukk.footprint.estimated)                           # "Use model": a size from its Wounds
 
 
 class BasesTest(unittest.TestCase):
@@ -192,7 +199,7 @@ class BasesTest(unittest.TestCase):
         self.assertEqual(left(-1), bases)
         self.assertEqual(remaining_bases(bases, [], 4), [(large, 2)])        # no character told: by size alone
         self.assertEqual(bases, [(large, 2), (small, 3), (hero, 1)])         # what it started with is not touched
-        rows = roster(parse_list(FIXTURE_LIST, fixture_wd()), fixture_wd())
+        rows = roster(load_list(FIXTURE_ARMY), ENGINE)
         for row in rows:                                                     # the roster says which lines are characters'
             self.assertEqual(len(row.characters), len(row.bases))
             self.assertEqual(sum(n for _, n in row.bases), row.models)
@@ -236,9 +243,8 @@ class MovementTest(unittest.TestCase):
         self.assertEqual(rings(0, True, False, False), [])                     # can't move: no ring
 
     def test_unit_moves_at_its_slowest_model(self):
-        wd = fixture_wd()
-        rows = roster(parse_list(FIXTURE_LIST, wd), wd)
-        self.assertEqual(rows[0].move, 6)
+        rows = roster(load_list(FIXTURE_ENEMY), ENGINE)
+        self.assertEqual([r.move for r in rows[:3]], [6, 5, 12])       # Warboss and Meganobz in mega armour: 5"
 
 
 def square(x, y, w, h):

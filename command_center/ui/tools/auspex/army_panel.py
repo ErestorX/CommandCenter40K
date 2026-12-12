@@ -9,7 +9,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QVBoxLayout
 
-from command_center.lists.store import SavedList
+from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
 from command_center.ui.theme import C
@@ -20,13 +20,6 @@ if TYPE_CHECKING:
     from uwur.api import SituationOptions
 
     from command_center.ui.tools.auspex.window import AuspexWindow
-
-
-def faction_name(engine, army: SavedList) -> str:
-    try:
-        return engine.faction(army.spec.view).name
-    except ValueError:
-        return army.spec.view
 
 
 class ArmyPanel(Panel):

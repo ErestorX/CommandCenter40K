@@ -10,11 +10,11 @@ from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
 from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, weapon_key,
                                           weapon_on)
-from command_center.lists.store import SavedList
+from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
 from command_center.ui.theme import C
-from command_center.ui.tools.auspex.army_panel import ArmyPanel, faction_name
+from command_center.ui.tools.auspex.army_panel import ArmyPanel
 from command_center.ui.views.rules import show_list_rules, show_unit_rules
 from command_center.ui.widgets import Combo, EyeButton, Panel, Table, Tick, button, label
 
