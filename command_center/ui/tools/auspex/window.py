@@ -98,7 +98,8 @@ class AuspexWindow(ToolWindow):
 
     def conditions(self) -> Conditions:
         return Conditions(phase=self.phase, distance=self.left.distance(),
-                          flags=sorted(self.left.flags() | self.right.flags()), allocation=self.right.allocation())
+                          flags=sorted(self.left.flags() | self.right.flags()), allocation=self.right.allocation(),
+                          precision_target=self.right.precision_target())
 
     def schedule(self):
         """Something the duel depends on changed: run it again, shortly. A duel still under way is for

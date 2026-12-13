@@ -138,15 +138,36 @@ class AuspexTest(unittest.TestCase):
 
     def test_allocation_order(self):
         win, right = self.win, self.win.right
-        keys = right.alloc_tree.keys()
+        keys = right.alloc_tree.keys()                            # Beast Snagga Boyz led by a Beastboss
         self.assertEqual(keys, right.order)
-        self.assertGreater(len(keys), 1)
-        right.alloc_tree.move_row(keys[-1], 0)                    # as a drag to the top would
-        self.assertEqual(right.order, [keys[-1]] + keys[:-1])
+        self.assertEqual(keys, ["Beast Snagga Boy", "Nob", "Beastboss"])      # the most numerous first, the CHARACTER last
+        right.alloc_tree.move_row("Nob", 0)                       # as a drag to the top would
+        self.assertEqual(right.order, ["Nob", "Beast Snagga Boy", "Beastboss"])
         self.assertEqual(right.alloc_tree.topLevelItem(0).text(0), "1")
+        right.alloc_tree.move_row("Beastboss", 0)                 # a CHARACTER: back after the others
+        self.assertEqual(right.order, ["Nob", "Beast Snagga Boy", "Beastboss"])
         self.assertEqual(win.conditions().allocation, right.order)
         right._reset_order()
         self.assertEqual(right.order, keys)
+
+    def test_characters_order_and_the_precision_target(self):
+        win = self.win
+        win.swap()                                                # the Space Marines defend
+        right = win.right
+        right.units_tree.select(1)                                # Captain + Company Heroes: two CHARACTER types
+        right.on_unit()
+        chars = [k for k in right.order if right._is_character(k)]
+        self.assertEqual(sorted(chars), ["Ancient", "Captain"])
+        self.assertEqual(right.order[-2:], chars)
+        right.alloc_tree.move_row(chars[1], 0)                    # among themselves, CHARACTERs can be ordered
+        self.assertEqual(right.order[-2:], [chars[1], chars[0]])
+        self.assertIsNone(win.conditions().precision_target)      # UWUr's choice
+        box = right.prec_box
+        self.assertEqual([box.itemData(i) for i in range(box.count())], [None, *chars])          # whichever order
+        box.setCurrentIndex(box.findData("Captain"))
+        self.assertEqual(win.conditions().precision_target, "Captain")
+        self.assertTrue(self.again())
+        self.assertIn("simulated attacks", win.results.status.text())
 
     def test_firing_order(self):
         win, left = self.win, self.win.left

@@ -163,6 +163,48 @@ class QtWindowsTest(unittest.TestCase):
         self.assertEqual(saved, [])
         dialog.reject()
 
+    def test_a_list_is_updated_from_its_link(self):
+        from command_center.lists.store import load_list, save_list
+        from command_center.ui import launcher as launcher_module
+        from command_center.ui.app import App
+        from tests.helpers import FIXTURE_ENEMY
+        from tests.test_ui_auspex import wait_until
+        lists = Path(tempfile.mkdtemp())
+        mine = save_list(load_list(FIXTURE_ARMY).spec, lists / "Mine.json", "https://www.newrecruit.eu/app/list/AbCd1").path
+        save_list(load_list(FIXTURE_ARMY).spec, lists / "Unlinked.json")            # made by hand: no link
+        was, launcher_module.LISTS_DIR = launcher_module.LISTS_DIR, lists
+        self.addCleanup(setattr, launcher_module, "LISTS_DIR", was)
+        asked = []
+
+        def fetched_again(engine, saved):                       # NewRecruit, as a test has it: the list changed there
+            asked.append(saved.source)
+            if len(asked) > 1:
+                raise ValueError("NewRecruit list 'AbCd1' not found (deleted or private?)")
+            return save_list(load_list(FIXTURE_ENEMY).spec, saved.path, saved.source)
+        fetch_was, launcher_module.refetch = launcher_module.refetch, fetched_again
+        self.addCleanup(setattr, launcher_module, "refetch", fetch_was)
+        app = App(fixture_context())                            # its own: the event loop runs while the list is fetched
+        self.addCleanup(app.close)
+        att, dfn = app.launcher.att, app.launcher.dfn
+        att.select(lists / "Unlinked.json")
+        self.assertFalse(att.update_btn.isEnabled())            # no link to fetch it from
+        att.select(mine)
+        dfn.select(mine)
+        self.assertTrue(att.update_btn.isEnabled())
+        self.assertIn("Space Marines", att.preview.text())
+        att.update_list(ask=False)
+        self.assertTrue(wait_until(lambda: att.updating is None))
+        self.assertEqual(asked, ["https://www.newrecruit.eu/app/list/AbCd1"])
+        for picker in (att, dfn):                               # both sides read it again
+            self.assertIn("Orks", picker.preview.text())
+            self.assertEqual(picker.army.title, "DemOrks")
+        att.update_list(ask=False)
+        self.assertTrue(wait_until(lambda: att.updating is None))
+        self.assertIn("could not be updated", att.preview.text())
+        self.assertIn("not found", att.preview.text())
+        self.assertEqual(load_list(mine).title, "DemOrks")       # as it was
+        self.assertTrue(att.update_btn.isEnabled())
+
     def test_add_list_from_a_link(self):
         import shutil
 

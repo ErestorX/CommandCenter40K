@@ -75,7 +75,8 @@ click **Add...** and follow the note in the dialog:
 2. Copy the link (`https://www.newrecruit.eu/app/list/...`)
 3. Paste it in the dialog, and give the list a new name
 
-The app fetches the list and keeps it: it loads the same way afterwards, offline too. The
+The app fetches the list and keeps it: it loads the same way afterwards, offline too. Changed
+the list in NewRecruit? Select it and click **Update**: it is fetched again from its link. The
 launcher's preview says if anything in the list didn't match UWUr's data, or if its points differ.
 
 ![Adding a list](assets/screenshots/add-list.png)
@@ -111,8 +112,9 @@ rather than just an average.
   to the target: weapons out of range don't fire, and half-range rules apply when close enough.
   The numbers update as you tick.
 - Untick weapons you wouldn't fire, drag the attacker's weapons to change the order they fire
-  in, and drag the defender's models to change who takes the wounds first. The table under the
-  chart follows the firing order; hover a weapon to see the rules applied to it.
+  in, and drag the defender's models to change who takes the wounds first (characters after the
+  others, in the order you choose), and pick the character Precision attacks go to. The table
+  under the chart follows the firing order; hover a weapon to see the rules applied to it.
 - The little eye icons open the army's rules, detachments and stratagems, or a unit's
   abilities, each saying whether the simulation applies it fully, in part or not.
 

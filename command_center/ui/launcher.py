@@ -2,7 +2,8 @@
 list have their buttons apart, on the left of the others.
 
 A list can be added from here: "Add..." takes a list's NewRecruit share link (the dialog says how to get
-it), fetches the list, saves it in the lists folder under a new name, and selects it.
+it), fetches the list, saves it in the lists folder under a new name, and selects it. "Update" fetches the
+selected list again from its link, after it was changed in NewRecruit.
 
 The demonstration lists the app comes with are listed last, a little apart, with a [DEMO] tag. "Delete..."
 removes one of the user's own lists (never a demonstration list, nor a file picked from elsewhere): its
@@ -20,7 +21,7 @@ from PySide6.QtWidgets import (QDialog, QFileDialog, QGridLayout, QHBoxLayout, Q
 
 from command_center.config import ATTRIBUTION_SHORT as ATTRIBUTION, LISTS_DIR, PROJECT_ROOT
 from command_center.lists.library import can_delete, delete_list, is_demo, name_problem
-from command_center.lists.store import SUFFIX, SavedList, add_from_link, link_problem, load_list
+from command_center.lists.store import SUFFIX, SavedList, add_from_link, link_problem, load_list, refetch
 from command_center.ui.registry import Selection, Tool, tools
 from command_center.ui.theme import C
 from command_center.ui.widgets import Panel, button, label, rule
@@ -61,6 +62,11 @@ class ListPicker(Panel):
         for text, command in (("Browse...", self.browse), ("Refresh", self.refresh), ("Add...", self.add)):
             btns.addWidget(button(text, command))
         btns.addStretch(1)
+        self.update_btn = button("Update", self.update_list,
+                                 tip="Fetch the selected list again from its NewRecruit link (after it was changed there)")
+        self.update_btn.setEnabled(False)
+        btns.addWidget(self.update_btn)
+        self.updating: Task | None = None
         self.delete_btn = button("Delete...", self.delete, tip="Delete the selected list, and what was saved for it")
         self.delete_btn.setEnabled(False)
         btns.addWidget(self.delete_btn)
@@ -159,6 +165,46 @@ class ListPicker(Panel):
         for picker in (self.launcher.att, self.launcher.dfn):   # gone from both sides, selected or not
             picker.forget(path)
 
+    def can_update(self) -> bool:
+        """The selected list is one of the user's own, made from a NewRecruit link, and isn't being updated."""
+        p, a = self.selected_path, self.army
+        return bool(a and a.source and p and can_delete(p, LISTS_DIR) and self.updating is None)
+
+    def update_list(self, ask: bool = True):
+        """Fetch the selected list again from its NewRecruit link (on a worker thread), over its file. Asked
+        first: what was saved for its units follows their names, and a unit renamed or gone loses it."""
+        if not self.can_update():
+            return
+        army = self.army
+        if ask and QMessageBox.question(
+                self, "Command Center 40K",
+                f'Update the list "{army.name}" from NewRecruit?\n\nIts file is replaced by the list as it is there '
+                "now. Tests, army plans and games follow its units by name: a unit renamed or removed loses "
+                "them.") != QMessageBox.Yes:
+            return
+        ctx = self.app.ctx
+
+        def work():   # another thread: the list is fetched from NewRecruit
+            with ctx.sim_lock:
+                return refetch(ctx.sim_engine, army).path
+        self.preview.setText("Fetching the list from NewRecruit…")
+        self.update_btn.setEnabled(False)
+        self.updating = Task(work)
+        self.updating.done.connect(self._updated)
+        self.updating.begin()
+
+    def _updated(self, path, error):
+        self.updating = None
+        if error is not None:
+            reason = ("NewRecruit could not be reached: check the connection." if isinstance(error, OSError)
+                      else str(error))
+            self._on_select()
+            self.preview.setText(f"The list could not be updated. {reason}\n\n" + self.preview.text())
+            return
+        for picker in (self.launcher.att, self.launcher.dfn):   # both sides read it again, if they show it
+            if picker.selected_path == path:
+                picker._on_select()
+
     def forget(self, path: Path):
         """A list is gone: it is no longer listed here, nor selected."""
         keep = self.selected_path
@@ -175,6 +221,7 @@ class ListPicker(Panel):
         p = self.selected_path
         self.army = None
         self.delete_btn.setEnabled(p is not None and can_delete(p, LISTS_DIR))
+        self.update_btn.setEnabled(False)
         if p:
             try:
                 self.army = load_list(p)
@@ -182,6 +229,7 @@ class ListPicker(Panel):
                 self.preview.setText(f"Could not read {p.name}:\n{e}")
                 self.launcher.update_buttons()
                 return
+        self.update_btn.setEnabled(self.can_update())
         self._show_preview()
         self.launcher.update_buttons()
 

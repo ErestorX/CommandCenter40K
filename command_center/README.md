@@ -209,8 +209,11 @@ The attacker's weapons are `engine.weapons`' for the phase (a [CLOSE-QUARTERS] w
 default while the unit isn't engaged and has others); one profile of a weapon fires at a time.
 They fire in the order of the attacker's table (drag to reorder, "Reset order" for UWUr's
 order): each one's damage is allocated before the next one's. The defender orders its model
-types for wound allocation (`Conditions.allocation`); CHARACTER models come last, and
-[PRECISION] attacks go where UWUr sends them. Results: expected damage, models slain and the
+types for wound allocation (`Conditions.allocation`), CHARACTER types after the others (a drag
+puts them back there) and ordered among themselves, and picks the CHARACTER type [PRECISION]
+attacks go to first (`Conditions.precision_target`; none: UWUr's choice). Ordering single models
+within a type, and following which models survive, are requested from UWUr
+(`docs/requests-command-center.md` in UWUr). Results: expected damage, models slain and the
 chance to destroy the unit (with the points removed), the distribution of models slain, and a
 line per weapon (UWUr's expected attacks, hits, wounds, unsaved, damage), in firing order, its
 tooltip the rules UWUr applied.
@@ -480,7 +483,8 @@ A list comes from a NewRecruit share link (`lists/store.py`): UWUr's importer
 (`Engine.load_newrecruit`) maps it onto UWUr's database (faction, detachments, units with their
 model counts and wargear, Leader and Support attachments, enhancements, Force Disposition) and
 reports what it couldn't match; the app saves the link and that `ArmyList` as `lists/<name>.json`,
-so a list loads offline and the same way every time. The launcher's preview adds UWUr's checks
+so a list loads offline and the same way every time; the launcher's **Update** fetches it again
+from its link (`store.refetch`, over its file). The launcher's preview adds UWUr's checks
 (`Engine.validate`: points, detachments, eligibility). A unit of the list (with what is attached
 to it) is a `uwur.api.Side` in a matchup: `army.side(i)`.
 

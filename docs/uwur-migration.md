@@ -70,3 +70,8 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
   app carries the encrypted database as published (`--collect-data uwur`); a local build of it
   opens the key window without a key and the launcher with one.
 - UWUr's simulation is NumPy now: the Auspex and the Optimizer have their 20,000 trials back.
+- Back from `main`: the Precision target and the order of CHARACTER types in the Auspex's
+  allocation (UWUr has them). A list is fetched again from its link (the launcher's **Update**).
+- Asked of UWUr, not patched here (`docs/requests-command-center.md` in UWUr): effects from units
+  that aren't in the duel (auras, buffs from other units of the list; ad-hoc effects), and
+  allocation / Precision by individual model, with which models survive.

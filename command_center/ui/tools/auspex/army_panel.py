@@ -246,22 +246,47 @@ class ArmyPanel(Panel):
         self.alloc_tree.reordered.connect(self._reordered)
         col.addWidget(self.alloc_tree, 1)
         row = QHBoxLayout()
-        row.addWidget(label("CHARACTER models come last, whatever the order.", "muted", wrap=True), 1)
+        row.setSpacing(6)
+        row.addWidget(label("Precision attacks go to"))
+        self.prec_box = Combo()
+        self.prec_box.setMinimumContentsLength(16)
+        self.prec_box.setToolTip("The CHARACTER model [PRECISION] attacks are allocated to first, while it lives")
+        self.prec_box.activated.connect(lambda _i: self.win.schedule())
+        row.addWidget(self.prec_box)
+        row.addStretch(1)
         row.addWidget(button("Reset order", self._reset_order))
         col.addLayout(row)
+        col.addWidget(label("CHARACTER models (★) come after the others, whatever the order: drag them to order them "
+                            "among themselves.", "muted", wrap=True))
         return box
 
     def _fill_allocation(self, built, reset=True):
-        """The unit's model types that are not CHARACTERs: the most numerous first, single models after."""
+        """The unit's model types: the others than CHARACTERs, the most numerous first and single models
+        after; then the CHARACTERs, in the list's order."""
         kinds: dict[str, list] = {}
         for m in built.unit.models:
-            if not m.is_character:
-                kinds.setdefault(m.name.split("#")[0], []).append(m)
-        default = sorted(kinds, key=lambda k: -len(kinds[k]))
+            kinds.setdefault(m.name.split("#")[0], []).append(m)
+        self._kinds = kinds
+        default = self._characters_last(sorted(kinds, key=lambda k: -len(kinds[k])))
         if reset or sorted(self.order) != sorted(default):
             self.order = default
-        self._kinds = kinds
         self._show_allocation()
+        chars = [k for k in self.order if self._is_character(k)]
+        chosen = self.prec_box.currentData()
+        self.prec_box.clear()
+        self.prec_box.addItem("UWUr's choice" if chars else "No CHARACTER", None)
+        for k in chars:
+            self.prec_box.addItem(k, k)
+        self.prec_box.setEnabled(bool(chars))
+        if chosen in chars:
+            self.prec_box.setCurrentIndex(self.prec_box.findData(chosen))
+
+    def _is_character(self, kind: str) -> bool:
+        return self._kinds[kind][0].is_character
+
+    def _characters_last(self, order: list[str]) -> list[str]:
+        """The same order, CHARACTER types moved after the others (as UWUr allocates)."""
+        return [k for k in order if not self._is_character(k)] + [k for k in order if self._is_character(k)]
 
     def _show_allocation(self):
         t = self.alloc_tree
@@ -269,8 +294,9 @@ class ArmyPanel(Panel):
         for i, kind in enumerate(self.order):
             m = self._kinds[kind][0]
             inv = m.stat("InSv")
-            t.add_row((i + 1, f"{kind} ×{len(self._kinds[kind])}", f'{m.stat("Sv")}+' + (f" / {inv}++" if inv else ""),
-                       m.stat("W")), key=kind)
+            t.add_row((i + 1, ("★ " if m.is_character else "") + f"{kind} ×{len(self._kinds[kind])}",
+                       f'{m.stat("Sv")}+' + (f" / {inv}++" if inv else ""), m.stat("W")), key=kind,
+                      color=C["def"] if m.is_character else None)
 
     def _reset_order(self):
         built = self.built()
@@ -279,12 +305,17 @@ class ArmyPanel(Panel):
             self.win.schedule()
 
     def _reordered(self):
-        self.order = self.alloc_tree.keys()
+        """A row was dragged: the table's order, CHARACTER types put back after the others."""
+        self.order = self._characters_last(self.alloc_tree.keys())
         self._show_allocation()
         self.win.schedule()
 
     def allocation(self) -> list[str]:
         return list(self.order) if self.role == "defender" else []
+
+    def precision_target(self) -> str | None:
+        """The CHARACTER model type [PRECISION] attacks go to first (None: UWUr's choice)."""
+        return self.prec_box.currentData() if self.role == "defender" else None
 
     # ---------------- weapons (attacker only) ----------------
     def set_weapons(self, choices):
