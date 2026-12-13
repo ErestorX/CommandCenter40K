@@ -110,7 +110,8 @@ rather than just an average.
   *charged*, *in cover*, *on an objective*...), the optional rules being used, the rules' choices
   (a Combat Doctrine, an Order...) and the stratagems that change the attack. Give the distance
   to the target: weapons out of range don't fire, and half-range rules apply when close enough.
-  The numbers update as you tick.
+  Hover an option to read its rule (a stratagem's cost and timing too). The numbers update as
+  you tick.
 - Untick weapons you wouldn't fire, drag the attacker's weapons to change the order they fire
   in, and drag the defender's models to change who takes the wounds first (characters after the
   others, in the order you choose), and pick the character Precision attacks go to. The table

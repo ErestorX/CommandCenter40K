@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QSizePolic
 from command_center.analysis.plan import ATTACKER, DEFENDER, PHASES, PlanStore, active_weapons, offered_keys
 from command_center.analysis.sweep import AttackerSpec, DefenderSpec, build_cases, default_workers, run_sweep
 from command_center.lists.store import SavedList
-from command_center.ui.options import merge_options
+from command_center.ui.options import RuleIndex, merge_options, rule_index
 from command_center.ui.registry import Selection, register_tool
 from command_center.ui.tools.optimizer.unit_panel import UnitPlanPanel
 from command_center.ui.toolwindow import ToolWindow
@@ -42,6 +42,7 @@ class OptimizerWindow(ToolWindow):
         self.result_windows: list = []
         self._options: dict[tuple, object] = {}        # (role, unit, phase) -> what UWUr offers it
         self._weapons: dict[tuple, list] = {}
+        self._rules: dict[tuple, RuleIndex] = {}        # (role, unit) -> the texts of what it is offered
 
         body = QHBoxLayout(self)
         body.setContentsMargins(8, 8, 8, 8)
@@ -152,6 +153,16 @@ class OptimizerWindow(ToolWindow):
                     continue
             self._options[key] = merge_options(found)
         return self._options[key]
+
+    def unit_rules(self, role: str, index: int) -> RuleIndex:
+        """The texts of the rules a unit's options name: its own and its opponents' (every unit of the other
+        list: a board state it is offered can be one of their rules')."""
+        key = (role, index)
+        if key not in self._rules:
+            mine, others = (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
+            self._rules[key] = rule_index(self.ctx.engine,
+                                          [mine.side(index)] + [others.side(j) for j in range(len(others.units))])
+        return self._rules[key]
 
     def weapons(self, army: SavedList, index: int, phase: str) -> list:
         """The unit's weapons in a phase (uwur WeaponChoice), in UWUr's order."""

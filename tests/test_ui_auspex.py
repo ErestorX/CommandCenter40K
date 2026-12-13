@@ -115,6 +115,13 @@ class AuspexTest(unittest.TestCase):
         self.assertIn("flag:target.in_cover", right.options.offered)                # the target's states, on its side
         self.assertFalse(any(k.startswith("flag:target.") for k in left.options.offered))
         self.assertIn("strat:Command Re-Roll", left.options.offered)
+        tip = lambda panel, key: panel.options._ticks[key].toolTip()            # hovering: the rule's text
+        self.assertIn("1 CP", tip(left, "strat:Command Re-Roll"))
+        self.assertIn("When:", tip(left, "strat:Command Re-Roll"))
+        self.assertIn("Movement phase", tip(left, "rule:Force Dome"))
+        self.assertIn("Bolter Discipline", tip(left, "flag:attacker.on_objective"))      # the rules testing a state
+        self.assertIn("core rules", tip(right, "flag:target.in_cover"))
+        self.assertIn("Waaagh!", tip(right, "rule:war_cry"))                           # an optional step: its rule
         left.options.set_ticked("flag:attacker.remained_stationary", True)
         self.assertTrue(left.options._ticks["flag:attacker.remained_stationary"].isChecked())     # its box follows
         right.options.set_ticked("flag:target.in_cover", True)

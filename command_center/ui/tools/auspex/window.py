@@ -8,6 +8,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from uwur.api import Conditions
 
+from command_center.ui.options import rule_index
 from command_center.ui.registry import Selection, register_tool
 from command_center.ui.tools.auspex.army_panel import ArmyPanel
 from command_center.ui.tools.auspex.results_panel import ResultsPanel
@@ -81,8 +82,9 @@ class AuspexWindow(ToolWindow):
         except ValueError:
             opts = None
         if opts is not None:
-            self.left.set_options(opts)
-            self.right.set_options(opts)
+            rules = rule_index(engine, (self.left.side(False), self.right.side(False)))     # the options' texts
+            self.left.set_options(opts, rules)
+            self.right.set_options(opts, rules)
         self.refresh_weapons()
         self.schedule()
 

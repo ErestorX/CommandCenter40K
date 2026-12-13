@@ -56,3 +56,36 @@ def text_html(text: str) -> str:
                 out.append(f"<p>{escape(line)}</p>")
         close()
     return "".join(out)
+
+
+FIDELITY_NOTE = {"partial": "Simulated in part", "none": "Not simulated"}
+TIP_CHARS = 900                 # a rule's text in a tooltip, at most (the rules windows have it all)
+
+
+def rule_tooltip(rule, source: str = "") -> str:
+    """A UWUr rule (or stratagem) as a tooltip's part: its name and where it comes from, a stratagem's cost
+    and timing, its text, and how far the simulation applies it (HTML: see tooltip)."""
+    head = f"<b>{escape(rule.name)}</b>"
+    meta = [source] if source and source != rule.name else []
+    if hasattr(rule, "cp"):                             # a stratagem
+        meta = [f"{rule.cp} CP", rule.category or "", *meta]
+    if getattr(rule, "usage", None):
+        meta.append(rule.usage)
+    parts = [head + (f" <i>({escape(' · '.join(m for m in meta if m))})</i>" if any(meta) else "")]
+    for key, value in (("When", getattr(rule, "when", "")), ("Target", getattr(rule, "target", ""))):
+        if value:
+            parts.append(f"<b>{key}:</b> {escape(value)}")
+    text = (rule.text or "").strip()
+    if len(text) > TIP_CHARS:
+        text = text[:TIP_CHARS].rsplit(" ", 1)[0] + " …"
+    if text:
+        parts.append(text_html(text))
+    note = FIDELITY_NOTE.get(getattr(rule, "fidelity", "full"))
+    if note:
+        parts.append(f"<i>{note}.</i>")
+    return "<br>".join(parts)
+
+
+def tooltip(*parts: str) -> str:
+    """Parts of a tooltip, one under the other, as rich text (so Qt wraps it)."""
+    return "<qt>" + "<hr>".join(p for p in parts if p) + "</qt>"

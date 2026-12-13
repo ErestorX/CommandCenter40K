@@ -92,6 +92,8 @@ class OptimizerTest(unittest.TestCase):
         self.assertIn("flag:attacker.charged", left.options.offered)          # either phase
         self.assertIn("flag:target.in_cover", right.options.offered)
         self.assertFalse(any(k.startswith("flag:attacker.") for k in right.options.offered))
+        self.assertIn("1 CP", left.options._ticks["strat:Command Re-Roll"].toolTip())     # hovering: the rule's text
+        self.assertTrue(all(len(t.toolTip()) > 20 for t in right.options._ticks.values()))
         left.options.set_ticked("flag:attacker.charged", True)
         left.options.set_ticked("strat:Command Re-Roll", True)
         left._range_box.setEditText('12"')

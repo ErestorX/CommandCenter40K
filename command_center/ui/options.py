@@ -3,7 +3,8 @@ rules, rule choices and stratagems (uwur.api.SituationOptions). The Armies Auspe
 Engagement Optimizer to make a unit's tests of it.
 
 What is ticked or chosen is kept when the options are shown again (another unit, another phase), for as
-long as it is offered; what is no longer offered is remembered, and not used."""
+long as it is offered; what is no longer offered is remembered, and not used. Hovering an option shows the
+text of its rule (a RuleIndex of the sides' rules: rule_index)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -11,13 +12,66 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
-from command_center.rules_text import flag_side, humanize
+from command_center.rules_text import flag_side, humanize, rule_tooltip, tooltip
 from command_center.ui.widgets import Combo, Tick, label
 
 if TYPE_CHECKING:
     from uwur.api import SituationOptions
 
 NO_CHOICE = "—"                  # a rule choice not made
+CORE_STATE = "A board state the core rules use."
+
+
+class RuleIndex:
+    """The rules a matchup's options name, by name: their texts for the options' tooltips. A name is found
+    as written, whatever its case, or as UWUr's slug of it; an optional step some rule tests ("used:war_cry")
+    finds that rule."""
+
+    def __init__(self):
+        self._by: dict[str, tuple[object, str]] = {}
+        self._used: dict[str, tuple[object, str]] = {}          # an optional step -> the rule testing it
+
+    @staticmethod
+    def _keys(name: str) -> list[str]:
+        from uwur.db import slug
+        return [name, name.lower(), slug(name)]
+
+    def add(self, rule, source: str = "") -> None:
+        from uwur.api.catalog import walk
+        from uwur.conditions import Flag
+        for key in self._keys(rule.name):
+            self._by.setdefault(key, (rule, source))
+        for e in rule.effects:
+            for c in walk(e.condition):
+                if isinstance(c, Flag) and c.name.startswith("used."):
+                    self._used.setdefault(c.name[5:], (rule, source))
+
+    def get(self, name: str):
+        """(rule, where it comes from), or None."""
+        keys = self._keys(name)
+        return next((table[k] for table in (self._by, self._used) for k in keys if k in table), None)
+
+    def part(self, name: str) -> str:
+        """A rule's tooltip part (its name alone when it isn't known)."""
+        found = self.get(name)
+        return rule_tooltip(*found) if found else f"<b>{name}</b>"
+
+
+def rule_index(engine, sides) -> RuleIndex:
+    """The rules of the sides (uwur.api.Side) of a matchup: those in play for their units (their abilities,
+    army and detachment rules, enhancements) and the stratagems they can use."""
+    index = RuleIndex()
+    for side in sides:
+        if side is None:
+            continue
+        try:
+            for r in engine.rules(side):
+                index.add(r.rule, r.source)
+            for st in engine.stratagems(side.view, side.detachments):
+                index.add(st)
+        except ValueError:                  # a unit UWUr can't build: no texts for it
+            continue
+    return index
 
 
 class OptionsBox(QScrollArea):
@@ -67,9 +121,12 @@ class OptionsBox(QScrollArea):
 
     # ---------------- shown ----------------
     _last: "SituationOptions | None" = None
+    _rules: RuleIndex = RuleIndex()
 
-    def show_options(self, opts: "SituationOptions"):
+    def show_options(self, opts: "SituationOptions", rules: RuleIndex | None = None):
+        """rules: the texts the tooltips show (none: the last ones given)."""
         self._last = opts
+        self._rules = rules = rules or self._rules
         col = self._col
         _clear(col)
         self.offered = set()
@@ -84,7 +141,7 @@ class OptionsBox(QScrollArea):
             t = Tick(text)
             t.setChecked(key in self.ticked)
             if tip:
-                t.setToolTip(tip)
+                t.setToolTip(tooltip(tip))
             t.toggled.connect(lambda on, key=key: self.set_ticked(key, on))
             self._ticks[key] = t
             col.addWidget(t)
@@ -93,32 +150,40 @@ class OptionsBox(QScrollArea):
         if flags:
             section("Board state")
             for f in flags:
-                rules = opts.flags[f]
-                tick(f"flag:{f}", humanize(f), ("Tested by: " + ", ".join(rules)) if rules else "")
+                tested = opts.flags[f]
+                tick(f"flag:{f}", humanize(f), "<br>".join(["<i>Used by:</i>", *(rules.part(r) for r in tested)])
+                     if tested else CORE_STATE)
         optional = opts.optional.get(role, [])
         if optional:
             section("Optional rules (used this time)")
             for r in optional:
-                tick(f"rule:{r}", humanize(r) if r == r.lower() else r)
+                tick(f"rule:{r}", humanize(r) if r == r.lower() else r, rules.part(r))
         choices = opts.choices.get(role, {})
         if choices:
             section("Rule choices")
             for rule, ch in choices.items():
                 self.offered.add(f"choice:{rule}")
+                tip = tooltip(rules.part(rule))
                 if ch.picks > 1:
-                    col.addWidget(label(f"{rule} (up to {ch.picks})"))
+                    head = label(f"{rule} (up to {ch.picks})")
+                    head.setToolTip(tip)
+                    col.addWidget(head)
                     picked = self.chosen.get(rule) or []
                     picked = picked if isinstance(picked, list) else [picked]
                     for lab in ch.labels:
                         t = Tick(humanize(lab))
+                        t.setToolTip(tip)
                         t.setChecked(lab in picked)
                         t.toggled.connect(lambda on, rule=rule, lab=lab, n=ch.picks: self.pick(rule, lab, on, n))
                         col.addWidget(t)
                     continue
                 row = QHBoxLayout()
                 row.setSpacing(4)
-                row.addWidget(label(rule))
+                name = label(rule)
+                name.setToolTip(tip)
+                row.addWidget(name)
                 box = Combo()
+                box.setToolTip(tip)
                 box.addItem(NO_CHOICE, NO_CHOICE)
                 for lab in ch.labels:
                     box.addItem(humanize(lab) if ch.kind == "option" else lab, lab)
@@ -131,7 +196,7 @@ class OptionsBox(QScrollArea):
         if strats:
             section("Stratagems")
             for s in strats:
-                tick(f"strat:{s}", s)
+                tick(f"strat:{s}", s, rules.part(s))
         if not self.offered:
             col.addWidget(label("Nothing to choose for this unit here.", "muted", wrap=True))
         col.addStretch(1)

@@ -200,7 +200,9 @@ of `ctx.settings.trials` (20,000: UWUr's NumPy simulation, a fraction of a secon
 applies the units' own rules, their army's and their detachment's. Each side's panel offers
 what `engine.options` says matters in this matchup (`ui/options.py`): the board states its rules
 test (attacker's states on the attacker's side, the target's on the defender's), its optional
-rules being used, its rules' choices and the stratagems that change the attack. What is ticked
+rules being used, its rules' choices and the stratagems that change the attack; hovering one
+shows its rule's text (`options.RuleIndex`: the sides' rules in play and stratagems, by name, and
+an optional step by the rule testing it). What is ticked
 is kept when the unit or the phase changes, and used for as long as it is offered. The distance
 to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
 weapons out of range and brings half-range rules in.

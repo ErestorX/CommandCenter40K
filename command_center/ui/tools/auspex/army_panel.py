@@ -226,9 +226,9 @@ class ArmyPanel(Panel):
             raise ValueError(text)
         return d
 
-    def set_options(self, opts: "SituationOptions"):
-        """Show what UWUr says matters for this side in the matchup."""
-        self.options.show_options(opts)
+    def set_options(self, opts: "SituationOptions", rules=None):
+        """Show what UWUr says matters for this side in the matchup; rules: their texts (ui.options.RuleIndex)."""
+        self.options.show_options(opts, rules)
 
     def _option_changed(self, key: str):
         if key.startswith("flag:"):

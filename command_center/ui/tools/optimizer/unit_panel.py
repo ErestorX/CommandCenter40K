@@ -178,7 +178,7 @@ class UnitPlanPanel(Panel):
                                      color=C["def"] if m.is_character else None)
         if self.role == ATTACKER:
             self._refresh_weapons()
-        self.options.show_options(self.win.unit_options(self.role, self.index))
+        self.options.show_options(self.win.unit_options(self.role, self.index), self.win.unit_rules(self.role, self.index))
         self._refresh_tests()
 
     def _show_rules(self):
