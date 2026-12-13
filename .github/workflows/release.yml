@@ -31,12 +31,15 @@ jobs:
           python-version: "3.14"
           cache: pip
 
-      # UWUr (the rules engine) comes from requirements.txt; its database goes inside the app, where
-      # uwur.db.default_root looks first (uwur/_db).
+      # UWUr (the rules engine) comes from requirements.txt, its database encrypted (uwur/_db.enc). The
+      # app ships it so: its users bring the key (command_center/uwur_key.py). Here the key is the
+      # repository's secret UWUR_KEY, for the tests and for starting the built app.
       - name: Install
         run: python -m pip install -r requirements.txt pyinstaller
 
       - name: Tests
+        env:
+          UWUR_KEY: ${{ secrets.UWUR_KEY }}
         run: python -m unittest discover -s tests -t .
 
       # One folder, not one file: starts faster and trips fewer antivirus; and Qt's libraries stay
@@ -49,9 +52,8 @@ jobs:
         if: runner.os == 'Windows'
         run: |
           Set-Content version.txt $env:GITHUB_REF_NAME -Encoding ascii
-          $db = python -c "from uwur.db import default_root; print(default_root())"
           python -m PyInstaller main.py --name "$env:APP_NAME" --windowed --noconfirm `
-            --collect-submodules command_center --collect-submodules uwur --add-data "${db}:uwur/_db" `
+            --collect-submodules command_center --collect-submodules uwur --collect-data uwur `
             --exclude-module tkinter --icon assets/icon/icon.ico `
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" `
             --add-data "assets/demo:assets/demo" --add-data "assets/licenses:licenses" --add-data "version.txt:."
@@ -62,6 +64,8 @@ jobs:
       # A build that cannot start shows PyInstaller's "Unhandled exception" window, or nothing at all.
       - name: Start the built app (Windows)
         if: runner.os == 'Windows'
+        env:
+          UWUR_KEY: ${{ secrets.UWUR_KEY }}     # with it, the launcher (without: the key window)
         run: |
           $app = "dist/$env:APP_NAME"
           $p = Start-Process "$app/$env:APP_NAME.exe" -PassThru
@@ -87,9 +91,8 @@ jobs:
         run: |
           echo "$GITHUB_REF_NAME" > version.txt
           python -m pip install certifi
-          db=$(python -c "from uwur.db import default_root; print(default_root())")
           python -m PyInstaller main.py --name "$APP_NAME" --windowed --noconfirm \
-            --collect-submodules command_center --collect-submodules uwur --add-data "$db:uwur/_db" \
+            --collect-submodules command_center --collect-submodules uwur --collect-data uwur \
             --exclude-module tkinter --collect-data certifi \
             --icon assets/icon/icon.icns --osx-bundle-identifier com.erestorx.commandcenter40k \
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" \
@@ -102,6 +105,8 @@ jobs:
       # anywhere else). A picture of the screen is kept with the run, to see what came up.
       - name: Start the built app (macOS)
         if: runner.os == 'macOS'
+        env:
+          UWUR_KEY: ${{ secrets.UWUR_KEY }}
         run: |
           cafile=$(python -c "import ssl; print(ssl.get_default_verify_paths().openssl_cafile)")
           echo "Hiding $cafile"; ls -l "$cafile" || true

@@ -68,7 +68,7 @@ def main():
     for att, dfn in ((marines, orks), (orks, marines)):
         win = OptimizerWindow(app, Selection(att, dfn), store)
         make_tests(win)
-        win.trials_box.setCurrentText("2,000")
+        win.trials_box.setCurrentText("5,000")
         win.run()
         assert wait_until(lambda: not win._running, 1800), "the run did not end"
         print(f"{att.name} -> {dfn.name}: {win.status.text()}")

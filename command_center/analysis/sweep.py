@@ -171,7 +171,7 @@ def default_workers() -> int:
     return max(1, min(8, (os.cpu_count() or 2) - 1))
 
 
-def run_sweep(cases: list[TestCase], trials: int = 2_000, workers: int | None = None,
+def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = None,
               progress: Callable[[int, int], None] | None = None,
               cancelled: Callable[[], bool] | None = None, engine=None) -> list[TestRecord]:
     """Run all cases; `progress(done, total)` is called as results arrive (from this thread). engine: the one

@@ -4,7 +4,7 @@ Command line:
     python -m command_center                    # graphical app (same as: python main.py)
     python -m command_center fetch [--force]    # download / refresh the missions and the layouts
 
-Unit stats and duels are UWUr's: see its own tools (../UWUr, docs/api.md).
+Unit stats and duels are UWUr's: see its own tools (https://github.com/ErestorX/UWUr, docs/api.md).
 Rules: UWUr, from Wahapedia (https://wahapedia.ru). Rules, names and stats are (c) Games Workshop.
 """
 from __future__ import annotations

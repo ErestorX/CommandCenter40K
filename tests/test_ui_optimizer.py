@@ -41,7 +41,7 @@ class OptimizerTest(unittest.TestCase):
         self.win.show()
         self.addCleanup(self.win.close)
         self.win.workers_box.setValue(1)                     # in this process: no worker processes in a test
-        self.win.trials_box.setCurrentText("1,000 (fast)")
+        self.win.trials_box.setCurrentText("2,000 (fast)")
 
     def plan_two_units(self):
         """Two attackers and two defenders, the attackers with a second test (the first one selected after)."""

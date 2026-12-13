@@ -6,18 +6,26 @@ it, see the [README at the root](../README.md). Paths below are from the root of
 ## Running, data, tests
 
 ```bash
-pip install -r requirements.txt        # numpy, PySide6 (Qt) for the windows, and UWUr from ../UWUr
+pip install -r requirements.txt        # numpy, PySide6 (Qt) for the windows, and UWUr from GitHub
 python main.py                          # the app (run_app.bat: the same with .venv, errors -> run_log.txt)
 python -m command_center                # the same
 ```
 
-Rules: UWUr (`../UWUr`, the `uwur` package, installed editable by requirements.txt) is the basis
-of every rules reference and every mathhammer: its database (datasheets, detachments,
+Rules: UWUr (the `uwur` package, installed from https://github.com/ErestorX/UWUr by
+requirements.txt) is the basis of every rules reference and every mathhammer: its database (datasheets, detachments,
 enhancements, stratagems, with their rules encoded) and its engine (`uwur.api.Engine`: duel,
 options, weapons, build). The app holds one engine for its windows (`ctx.engine`) and another for
 the work it does on other threads (`ctx.sim_engine`, one computation at a time under
 `ctx.sim_lock`: a simulation changes the units it runs on while it goes). How the app came to
-it: `docs/uwur-migration.md`. UWUr's own documentation: `../UWUr/docs/api.md`.
+it: `docs/uwur-migration.md`. UWUr's own documentation: its `docs/api.md`.
+
+UWUr's database is published encrypted (`uwur/_db.enc`) and opens with a key, which the app's
+users bring (`command_center/uwur_key.py`): UWUr finds one by itself in `$UWUR_KEY`, the file named
+by `$UWUR_KEY_FILE` or `~/uwur.key`; failing that, the app hands it the key the user pasted once
+in the key window (`ui/keydialog.py`, at start-up while the database doesn't open), kept in
+`user_data/uwur.key`. Once opened, the database stays decrypted in UWUr's cache folder
+(`$UWUR_CACHE`, else `~/.cache/uwur`) until UWUr's database changes. Tests that open it need the
+key too; the release workflow has it as the repository's secret `UWUR_KEY`.
 
 Data: `command_center.data.fetch.update()` downloads the mission deck page (Wahapedia) and
 Rapid Ingress's layouts into `wahapedia_data/<edition>/` (missions/, manifest.json), only what
@@ -42,7 +50,7 @@ python -m unittest discover -s tests -t .
 
 Packaged app: `.github/workflows/release.yml` builds it with PyInstaller (Python, Qt, numpy
 and UWUr with its database, in `uwur/_db`, included) on Windows and on macOS (Apple Silicon), a
-zip each. UWUr has to be installable where the build runs (requirements.txt). Push a tag `vX.Y.Z` and
+zip each, UWUr's database encrypted as published (the app asks its users for the key). Push a tag `vX.Y.Z` and
 both zips are attached to a GitHub Release of that name; run the workflow by hand to get them
 as artifacts of the run instead. Each build is started before it is zipped, and nothing is
 released unless both come up. Where things are in the packaged app (`command_center/config.py`):
@@ -188,7 +196,7 @@ Dependencies only point downwards: `ui → analysis / deploy → lists / data �
 
 One unit (with the Leader and Support characters its list attaches to it) against another, a
 UWUr duel (`engine.duel`) run again at every change, off the window's thread, with the trials
-of `ctx.settings.duel_trials` (5,000: UWUr simulates in plain Python, about a second). UWUr
+of `ctx.settings.trials` (20,000: UWUr's NumPy simulation, a fraction of a second). UWUr
 applies the units' own rules, their army's and their detachment's. Each side's panel offers
 what `engine.options` says matters in this matchup (`ui/options.py`): the board states its rules
 test (attacker's states on the attacker's side, the target's on the defender's), its optional
@@ -479,4 +487,4 @@ to it) is a `uwur.api.Side` in a matchup: `army.side(i)`.
 ## Engine rules
 
 The rules engine is UWUr's: how it resolves an attack (11th edition), and what it does and doesn't
-model, are in `../UWUr/docs` (`api.md`, `encoding.md`, `decisions.md`, `questions.md`).
+model, are in its `docs` (`api.md`, `encoding.md`, `decisions.md`, `questions.md`).

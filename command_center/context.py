@@ -23,8 +23,7 @@ from command_center.deploy.games import GameStore
 
 @dataclass
 class Settings:
-    trials: int = 20_000        # Monte Carlo trials per simulation
-    duel_trials: int = 5_000    # per Armies Auspex duel: UWUr simulates in plain Python, it answers in about a second
+    trials: int = 20_000        # Monte Carlo trials per Armies Auspex duel (UWUr's NumPy simulation: a fraction of a second)
 
 
 class AppContext:

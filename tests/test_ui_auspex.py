@@ -32,7 +32,7 @@ class AuspexTest(unittest.TestCase):
         discover()
         cls.qt = application()
         cls.ctx = fixture_context()
-        cls.ctx.settings.duel_trials = 500
+        cls.ctx.settings.trials = 2_000
         cls.app = App(cls.ctx)
         cls.app.show()
         cls.selection = Selection(load_list(FIXTURE_ARMY), load_list(FIXTURE_ENEMY))
@@ -61,7 +61,7 @@ class AuspexTest(unittest.TestCase):
         self.assertIn("simulated attacks", r.status.text())
         self.assertIn("→", r.title_lbl.text())
         self.assertIsNotNone(r.result)
-        self.assertEqual(r.result.sim["trials"], 500)
+        self.assertEqual(r.result.sim["trials"], 2_000)
         self.assertNotEqual(r.cards["dmg"][0].text(), "–")
         self.assertIn("pts removed", r.cards["wipe"][1].text())
         self.assertGreater(len(r.breakdown.keys()), 0)

@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 from command_center.context import AppContext
 from command_center.lists.library import install_demo
 from command_center.ui.appupdate import update_app
+from command_center.ui.keydialog import ensure_key
 from command_center.ui.launcher import Launcher
 from command_center.ui.registry import Selection, discover, get_tool
 from command_center.ui.screen import fill_screen, put_away, show_again
@@ -91,7 +92,8 @@ class App(QWidget):
 
 def main() -> None:
     """The app: its missions and layouts fetched again first when their last check is more than a day old.
-    Army data is UWUr's, which comes with it: the app starts without a connection too."""
+    Army data is UWUr's, which comes with it, encrypted: the key window first while it doesn't open. The app
+    starts without a connection too."""
     discover()
     use_bundled_certificates()
     install_demo()
@@ -99,6 +101,8 @@ def main() -> None:
     if update_app():                       # the packaged app is installing its new version: it comes back
         raise SystemExit(0)
     refresh_data()
+    if not ensure_key():                   # no key to UWUr's database: the user quit
+        raise SystemExit(0)
     win = App(AppContext())
     win.show()
     raise SystemExit(qt.exec())

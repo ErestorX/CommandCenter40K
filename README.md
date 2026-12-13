@@ -35,11 +35,16 @@ isn't signed with an Apple developer certificate, so macOS refuses to open it th
 open **System Settings › Privacy & Security**, scroll down and click **Open Anyway**. Your lists
 and saved work are in `~/Library/Application Support/Command Center 40K`.
 
+**The key:** the army rules come from UWUr, whose database is encrypted. The first time, the app
+asks for the key you were given: paste it, it is checked and remembered (in `user_data/`), and
+not asked again.
+
 On both, when a new version is out, the app offers to install it at start-up: say yes and it comes back updated, with your lists and saved work as they were.
 
 **From the source:** you need a recent Python 3 (it is developed on 3.14); its windows are made
-with Qt (PySide6), and its rules come from UWUr, which the first line below installs: UWUr's
-folder has to be next to this one (`../UWUr`).
+with Qt (PySide6), and its rules come from [UWUr](https://github.com/ErestorX/UWUr), which the
+first line below installs (with git). UWUr's key is asked for at the first start, as above (or
+UWUr finds it by itself in `$UWUR_KEY`, the file named by `$UWUR_KEY_FILE`, or `~/uwur.key`).
 
 ```bash
 pip install -r requirements.txt

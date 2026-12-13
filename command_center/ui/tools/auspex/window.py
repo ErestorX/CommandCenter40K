@@ -114,7 +114,7 @@ class AuspexWindow(ToolWindow):
             return
         title = f"{att.name}  →  {dfn.name}"
         self._gen += 1
-        gen, trials = self._gen, self.ctx.settings.duel_trials
+        gen, trials = self._gen, self.ctx.settings.trials
         weapons = att.selected_weapons()
         if not weapons:
             self.results.empty(title, f"No {'melee' if self.phase == 'fight' else 'ranged'} weapons selected.")

@@ -34,7 +34,7 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    their phase.
    - A unit fights as the list attaches it (Leader and Support from NewRecruit): no other Leader
      can be tried in its place, and [PRECISION] attacks go where UWUr sends them (no choice).
-   - UWUr simulates in plain Python: 5,000 trials per duel (about a second), against 20,000 before.
+   - 20,000 trials per duel, as before (UWUr's NumPy simulation, since: a fraction of a second).
 3. **Engagement Optimizer** (done): a unit's tests are saved selections among what UWUr offers
    it against the other list's units (board states, optional rules, rule choices, stratagems;
    for an attacker the distance and the phases), made with the Auspex's options widget
@@ -61,12 +61,12 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    starts without them, and without a connection. The packaged app carries UWUr and its
    database. READMEs, screenshots (`scripts/readme_screenshots.py`) and credits are UWUr's.
 
-## Open points
+## Since
 
-- **Release builds** install `requirements.txt` on GitHub's machines, which can't see `..\UWUr`:
-  UWUr needs a remote (a GitHub repository, pinned by tag in `requirements.txt`) before the
-  branch can be released. The workflow then bundles it (`--collect-submodules uwur`, its
-  database as `uwur/_db`); a local PyInstaller build made that way starts and finds it.
-- UWUr's changes made for the app (listed under Decisions) are in `..\UWUr`, not committed there.
-- UWUr simulates in plain Python: the Auspex runs 5,000 trials and the Optimizer 1,000 to
-  10,000 (2,000 by default), against 20,000 with the app's old numpy engine.
+- **UWUr is installed from GitHub** (`uwur @ git+https://github.com/ErestorX/UWUr.git` in
+  requirements.txt), with the app's changes in it. Its database is published **encrypted**: the
+  app's users bring the key (the key window at start-up, `command_center/uwur_key.py`), and the
+  release workflow has it as the secret `UWUR_KEY` (tests, starting the built app). The packaged
+  app carries the encrypted database as published (`--collect-data uwur`); a local build of it
+  opens the key window without a key and the launcher with one.
+- UWUr's simulation is NumPy now: the Auspex and the Optimizer have their 20,000 trials back.

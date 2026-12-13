@@ -21,7 +21,7 @@ from command_center.ui.worker import Task
 if TYPE_CHECKING:
     from command_center.ui.app import App
 
-TRIALS = {"1,000 (fast)": 1_000, "2,000": 2_000, "5,000": 5_000, "10,000 (precise)": 10_000}
+TRIALS = {"2,000 (fast)": 2_000, "5,000": 5_000, "10,000": 10_000, "20,000 (precise)": 20_000}
 SAVE_DELAY = 400            # ms after the last change before the plans are saved
 
 
@@ -85,7 +85,7 @@ class OptimizerWindow(ToolWindow):
         opts.addWidget(label("Trials per test"), 0, 0)
         self.trials_box = Combo()
         self.trials_box.addItems(list(TRIALS))
-        self.trials_box.setCurrentText("2,000")
+        self.trials_box.setCurrentText("5,000")
         opts.addWidget(self.trials_box, 0, 1)
         opts.addWidget(label("CPU workers"), 1, 0)
         self.workers_box = QSpinBox()
@@ -188,7 +188,7 @@ class OptimizerWindow(ToolWindow):
         cases = build_cases(atts, defs)
         if not cases:
             return
-        self._trials = trials = TRIALS.get(self.trials_box.currentText(), 2_000)
+        self._trials = trials = TRIALS.get(self.trials_box.currentText(), 5_000)
         workers = max(1, self.workers_box.value())
         self._running, self._cancel = True, False
         self.run_btn.setEnabled(False)
