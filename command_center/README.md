@@ -287,10 +287,17 @@ unit gives it a test with nothing selected; unticking it deletes all its tests. 
 before UWUr (hand-picked modifiers) are dropped when read.
 
 Every attacker test (in each of its phases) is run against every defender test, each a UWUr
-duel (`analysis/sweep.py`), in worker processes with an engine each (or on one thread with
-`ctx.sim_engine` when there is one worker): an attacker with {nothing: both phases} and
+duel (`analysis/sweep.py`), in worker processes with an engine each, one per CPU
+(`sweep.default_workers`; the window says how many; on one thread with `ctx.sim_engine` when
+there is one): an attacker with {nothing: both phases} and
 {remained stationary, Command Re-Roll: Shooting} against a defender with {nothing} and {in cover}
 makes 3 x 2 = 6 tests. Plans are saved per list file, side and unit.
+
+The window opens without counting the tests first: a test keeps, in each phase, only what that
+phase offers, which takes what UWUr offers each included unit against every unit of the other
+list (hundreds of `engine.options` for two full lists with saved tests). That is asked on a
+thread of its own (`OptimizerWindow._count_later`, with `ctx.sim_engine`), and the tests are
+counted (and **Cogitate** enabled) once it is known.
 
 Results open in their own window. The **Phase** selector shows the Shooting phase,
 the Fight phase, or their **total**: for each pairing, each phase's value (from its

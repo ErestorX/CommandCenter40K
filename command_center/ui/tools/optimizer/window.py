@@ -7,7 +7,7 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QProgressBar, QSizePolicy, QSpinBox, QVBoxLayout
+from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QSizePolicy, QVBoxLayout
 
 from command_center.analysis.plan import ATTACKER, DEFENDER, PHASES, PlanStore, active_weapons, offered_keys
 from command_center.analysis.sweep import AttackerSpec, DefenderSpec, build_cases, default_workers, run_sweep
@@ -24,6 +24,24 @@ if TYPE_CHECKING:
 
 TRIALS = {"2,000 (fast)": 2_000, "5,000": 5_000, "10,000": 10_000, "20,000 (precise)": 20_000}
 SAVE_DELAY = 400            # ms after the last change before the plans are saved
+COUNTING = "Counting the tests…"
+
+
+def options_against(engine, mine: SavedList, others: SavedList, role: str, index: int, phase: str,
+                    support: tuple = ()):
+    """What UWUr offers a unit of `mine` against every unit of `others` in a phase, as one SituationOptions;
+    support: the labels of the units of its list supporting it. No window is touched: a worker thread may
+    run it (with an engine of its own)."""
+    helpers = [mine.labels.index(u) for u in support if u in mine.labels]
+    found = []
+    for j in range(len(others.units)):
+        own = mine.side(index, support=helpers)
+        pair = (own, others.side(j)) if role == ATTACKER else (others.side(j), own)
+        try:
+            found.append(engine.options(*pair, phase))
+        except ValueError:
+            continue
+    return merge_options(found)
 
 
 class OptimizerWindow(ToolWindow):
@@ -38,7 +56,9 @@ class OptimizerWindow(ToolWindow):
         self._save_timer.timeout.connect(self.store.save)
         self._running = False
         self._cancel = False
+        self._counting = False                          # the tests are being counted, on a thread of their own
         self._n_cases = 0
+        self.workers = default_workers()                # every CPU: worker processes, each with an engine
         self.results = None
         self.result_windows: list = []
         self._options: dict[tuple, object] = {}        # (role, unit, phase) -> what UWUr offers it
@@ -55,7 +75,7 @@ class OptimizerWindow(ToolWindow):
         for panel in (self.left, self.mid, self.right):
             panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # thirds, whatever they hold
             body.addWidget(panel, 1)
-        self.plans_changed(save=False)
+        self._count_later()
 
     # ------------------------------------------------------------------ middle column
     def _build_middle(self) -> Panel:
@@ -81,20 +101,17 @@ class OptimizerWindow(ToolWindow):
         col.addWidget(self.plan_tree, 1)
         col.addSpacing(8)
 
-        opts = QGridLayout()
-        opts.setHorizontalSpacing(6)
-        opts.setVerticalSpacing(4)
-        opts.setColumnStretch(2, 1)
-        opts.addWidget(label("Trials per test"), 0, 0)
+        opts = QHBoxLayout()
+        opts.setSpacing(6)
+        opts.addWidget(label("Trials per test"))
         self.trials_box = Combo()
         self.trials_box.addItems(list(TRIALS))
         self.trials_box.setCurrentText("5,000")
-        opts.addWidget(self.trials_box, 0, 1)
-        opts.addWidget(label("CPU workers"), 1, 0)
-        self.workers_box = QSpinBox()
-        self.workers_box.setRange(1, 32)
-        self.workers_box.setValue(default_workers())
-        opts.addWidget(self.workers_box, 1, 1)
+        opts.addWidget(self.trials_box)
+        self.workers_lbl = label(f"on {self.workers} CPU worker{'s' if self.workers > 1 else ''}")
+        self.workers_lbl.setToolTip("Every CPU of this computer runs tests, each with an engine of its own.")
+        opts.addWidget(self.workers_lbl)
+        opts.addStretch(1)
         col.addLayout(opts)
         col.addSpacing(8)
 
@@ -123,6 +140,8 @@ class OptimizerWindow(ToolWindow):
     def plans_changed(self, save: bool = True):
         if save:
             self._save_timer.start(SAVE_DELAY)
+        if self._counting:                  # counted when what they need is known (_counted)
+            return
         atts, defs = self.build_specs()
         n = len(build_cases(atts, defs))
         self.summary.setText(f"{len(atts)} attacker(s) × {len(defs)} defender(s)  →  {n:,} tests")
@@ -135,6 +154,39 @@ class OptimizerWindow(ToolWindow):
         if not self._running:
             self.run_btn.setEnabled(bool(n))
         self._n_cases = n
+
+    def _count_later(self):
+        """Count the tests without making the window wait: what UWUr offers each included unit in each phase
+        (its tests keep only that) is asked on a thread of its own, then the tests are counted (_counted).
+        Hundreds of matchups for two full lists with saved tests: seconds."""
+        keys = []
+        for panel in (self.left, self.right):
+            for i in panel.selected_units():
+                for test in panel.plan(i).tests:
+                    for ph in PHASES:
+                        key = (panel.role, i, ph, tuple(test.support))
+                        if key not in self._options and key not in keys:
+                            keys.append(key)
+        if not keys:
+            self.plans_changed(save=False)
+            return
+        self._counting = True
+        self.summary.setText(COUNTING)
+        self.run_btn.setEnabled(False)
+        ctx, armies = self.ctx, {role: self._armies(role) for role in (ATTACKER, DEFENDER)}
+
+        def work():         # another thread: nothing of the window is touched in here
+            with ctx.sim_lock:
+                return {k: options_against(ctx.sim_engine, *armies[k[0]], *k) for k in keys}
+        task = Task(work)
+        task.done.connect(self._counted)
+        task.begin()
+
+    def _counted(self, found, error):
+        self._counting = False
+        for key, opts in (found or {}).items():
+            self._options.setdefault(key, opts)
+        self.plans_changed(save=False)      # what failed is asked again here
 
     # ------------------------------------------------------------------ what UWUr offers
     def _armies(self, role: str) -> tuple[SavedList, SavedList]:
@@ -166,18 +218,7 @@ class OptimizerWindow(ToolWindow):
             return merge_options([o for ph in PHASES if (o := self.unit_options(role, index, ph, support))])
         key = (role, index, phase, support)
         if key not in self._options:
-            engine = self.ctx.engine
-            mine, others = self._armies(role)
-            helpers = [mine.labels.index(u) for u in support if u in mine.labels]
-            found = []
-            for j in range(len(others.units)):
-                own = mine.side(index, support=helpers)
-                pair = (own, others.side(j)) if role == ATTACKER else (others.side(j), own)
-                try:
-                    found.append(engine.options(*pair, phase))
-                except ValueError:
-                    continue
-            self._options[key] = merge_options(found)
+            self._options[key] = options_against(self.ctx.engine, *self._armies(role), role, index, phase, support)
         return self._options[key]
 
     def unit_rules(self, role: str, index: int) -> RuleIndex:
@@ -230,14 +271,14 @@ class OptimizerWindow(ToolWindow):
 
     # ------------------------------------------------------------------ running
     def run(self):
-        if self._running:
+        if self._running or self._counting:
             return
         atts, defs = self.build_specs()
         cases = build_cases(atts, defs)
         if not cases:
             return
         self._trials = trials = TRIALS.get(self.trials_box.currentText(), 5_000)
-        workers = max(1, self.workers_box.value())
+        workers = max(1, self.workers)
         self._running, self._cancel = True, False
         self.run_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)

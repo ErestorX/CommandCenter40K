@@ -40,7 +40,7 @@ class OptimizerTest(unittest.TestCase):
         self.win = OptimizerWindow(self.app, self.selection, PlanStore(self.plans))
         self.win.show()
         self.addCleanup(self.win.close)
-        self.win.workers_box.setValue(1)                     # in this process: no worker processes in a test
+        self.win.workers = 1                                 # in this process: no worker processes in a test
         self.win.trials_box.setCurrentText("2,000 (fast)")
 
     def plan_two_units(self):
@@ -65,6 +65,22 @@ class OptimizerTest(unittest.TestCase):
 
     def test_it_is_a_tool(self):
         self.assertTrue(self.tools["optimizer"].needs_armies)
+
+    def test_saved_tests_are_counted_without_making_the_window_wait(self):
+        from command_center.analysis.sweep import default_workers
+        from command_center.ui.tools.optimizer.window import COUNTING, OptimizerWindow
+        left, right = self.plan_two_units()
+        self.win.store.save()
+        again = OptimizerWindow(self.app, self.selection, PlanStore(self.plans))     # with saved tests
+        self.addCleanup(again.close)
+        self.assertEqual(again.summary.text(), COUNTING)                  # open already, counting on a thread
+        self.assertFalse(again.run_btn.isEnabled())
+        again.run()                                                       # not before they are counted
+        self.assertFalse(again._running)
+        self.assertTrue(wait_until(lambda: not again._counting, 60))
+        self.assertEqual(again.summary.text(), self.win.summary.text())   # as counted in the window it came from
+        self.assertTrue(again.run_btn.isEnabled())
+        self.assertEqual(again.workers_lbl.text(), f"on {default_workers()} CPU workers")
 
     def test_units_and_tests(self):
         win = self.win

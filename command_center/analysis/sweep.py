@@ -173,7 +173,8 @@ def _run_chunk(chunk: list[TestCase], trials: int) -> list[TestRecord]:
 
 
 def default_workers() -> int:
-    return max(1, min(8, (os.cpu_count() or 2) - 1))
+    """Every CPU there is (Windows' process pools take 61 at most)."""
+    return max(1, min(61, os.cpu_count() or 1))
 
 
 def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = None,
