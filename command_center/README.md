@@ -78,6 +78,7 @@ copy until it is moved). From the source there is no version and nothing is chec
 Saved state, all in `user_data/` (git-ignored): `test_plans.json` (the Engagement Optimizer's
 tests, per list file, side and unit), `army_plans.json` (its army plans, per pair of lists),
 `estimates.json` (the Disposition Cogitator's Estimates, per pairing and first player),
+`meta/<faction view>.json` (the tournament lists pasted in the Faction Review, with their records),
 `games/<attacker's list> vs <defender's list>.json` (the Field Holomap's game for a pair of
 lists: see below).
 
@@ -143,6 +144,11 @@ command_center/
     games.py              a game under way, saved per pair of lists: user_data/games/
     territory.py          the line between the two players' territories (the halves holding their zones)
     sight.py              line of sight by ray casting (dense terrain, ruin edges, board edges)
+  meta/                   meta analysis of a faction's tournament lists (no UI)
+    lists.py              EventList (detachments, disposition, units, record), MetaStore: user_data/meta/
+    reader.py             a list pasted as text, read against UWUr's names (Catalogue)
+    metric.py             success = share of the faction's wins, smoothed; the sample's margin
+    archetypes.py         the lists grouped by detachment and units; the two most successful, summed up
   analysis/               Engagement Optimizer back end (no UI)
     plan.py               per-unit test plans (selections among UWUr's options), saved to user_data/test_plans.json
     sweep.py              build every test, run them as UWUr duels in parallel worker processes
@@ -163,14 +169,16 @@ command_center/
     widgets.py            shared widgets: labels and buttons by role, tables, drop-downs, tick boxes
     worker.py             work on another thread, its result back through a signal
     charts.py             painted heatmap, bar chart and stem chart with tooltips
-    richtext.py           HTML -> text window, stratagem cards
+    richtext.py           HTML -> text, in a pane (RichTextView) or a window (RichTextWindow); banners, bars, boxes, cards
     options.py            what UWUr offers a side in a matchup, as tick boxes (Auspex, Optimizer tests)
-    views/rules.py        UWUr's army-rules and unit-abilities windows (reusable)
+    views/rules.py        UWUr's army-rules and unit-abilities windows; write_* for any pane (reusable)
     views/scoresheet.py   score sheet parts: two players face to face, the rows of a primary mission
     views/board.py        a battlefield layout drawn as a scene, scaled by its view
     tools/
       cogitator/          the Disposition Cogitator: the matrix of Force Dispositions (needs no list)
                           estimate.py: a pairing's Estimate panel (primaries to score | its three layouts)
+      faction_review/     the Faction Review: rules, datasheets, meta analysis of one faction (needs no list)
+                          meta_panel.py: the Meta analysis tab and its Add list dialog
       auspex/             the Armies Auspex: one unit against another (army panels | results)
       optimizer/          the Engagement Optimizer (test plans | run | results window)
       holomap/           the Field Holomap: missions + army summaries | the pairing's three layouts
@@ -278,6 +286,43 @@ going second. A circle is coloured from its saved Estimate's margin (the row's p
 less the column's), in five groups relative to all the other Estimates (fifths by rank,
 `difficulty_groups()`), from red (the hardest) to green (the easiest); it stays empty while
 that Estimate hasn't been made.
+
+## Faction Review
+
+Opens without any list, its button next to the Disposition Cogitator's (`needs_armies=False`,
+`order=6`). A faction (`engine.factions()`, a family and its views) is shown in three tabs. Rules &
+detachments and Datasheets list on the left what `views/rules.py` writes on the right
+(`write_army_rules`, `write_detachment`, `write_datasheet`) in a `RichTextView`, the find bar of
+the rules windows included. A datasheet is laid out as Wahapedia's (`datasheet_html`): a banner,
+the characteristics in boxes (one line per profile its models share, names and base sizes on the
+right), then two bordered columns (weapon tables with their abilities in brackets, wargear options
+with their choices | abilities, composition, unit costs), the keywords' bars, and Leader / Led by /
+Supported by boxes (from the faction's other datasheets). Army rules, detachment rules and
+enhancements are boxes two a row (`RichTextView.boxes`, the stratagem cards' grid), under a
+detachment's banner and heading bars; in every rule's text (`rules_text.text_html`) an
+all-capitals line is a heading and a "LABEL: text" line has its label in bold.
+
+Meta analysis (`meta_panel.py`, on `command_center.meta`, which has no Qt and can serve other
+tools): the lists are pasted by the user, one at a time, with their record. The app fetches nothing
+from tournament sites: Listhammer's robots.txt disallows `/api/` and `/list/` to every client, so
+"Open Listhammer" only opens the faction's page in the user's browser. `reader.read_list` takes
+unit lines ("Name (80 Points)", "Name [80pts]", "2x Name - 160pts"), skips indented and bulleted
+ones, and finds the detachments ("Detachment [3 Detachment Points]: A [2 ...], B [1 ...]" or lines
+naming one: a list can have several, each ranked on its own) and the Force Disposition (the
+missions' names) by name; what names
+no datasheet is shown in the dialog and left out. Lists are saved per view in
+`user_data/meta/<view>.json` (`ctx.meta`).
+
+Success (`metric.py`) = popularity x relative win rate: the share of the faction's lists with the
+choice, times its win rate smoothed towards the faction's (`SMOOTHING` = 10 games at the
+faction's rate added) over the faction's. Unsmoothed, it is the share of the faction's wins the
+lists with it earned. A draw counts half; choices in fewer than `FEW_LISTS` lists are dimmed; the
+sample's win rate has its 95% margin, and under `RELEVANT_LISTS` (30) lists the summary says so.
+Archetypes (`archetypes.py`): lists from the best record down join the group of their detachments
+whose core (units in half its lists) is most like theirs (Jaccard similarity of datasheet sets,
+0.5 at least), or start one; a group's success is reckoned as a choice's; the two best groups of
+several lists are summed up as their core units (copies most of them have), flex picks (a quarter
+to a half of the lists), most played Force Disposition and best list.
 
 ## Engagement Optimizer
 

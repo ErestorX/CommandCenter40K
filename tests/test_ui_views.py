@@ -180,7 +180,7 @@ class RichTextTest(unittest.TestCase):
         self.addCleanup(rules.close)
         text = rules.text.toPlainText()
         self.assertIn("Space Marines", rules.windowTitle())
-        for part in ("Army rules", "Detachment: Gladius Task Force", "Core stratagems", "COMMAND RE-ROLL"):
+        for part in ("ARMY RULES", "Gladius Task Force", "DETACHMENT RULE", "CORE STRATAGEMS", "COMMAND RE-ROLL"):
             self.assertIn(part, text)
         abilities = show_unit_rules(None, engine, army.side(0), army.labels[0])     # a Librarian leading Intercessors
         self.addCleanup(abilities.close)

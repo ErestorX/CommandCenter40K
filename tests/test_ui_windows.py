@@ -14,17 +14,19 @@ from command_center.context import AppContext
 from command_center.data.missionbook import MissionBook
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
+from command_center.meta.lists import MetaStore
 from tests.helpers import FIXTURE_ARMY
 from tests.test_holomap import build_json_dir
 
 
 def fixture_context() -> AppContext:
-    """The app's context on the fixtures: their missions and layouts, Estimates and games saved in a
-    temporary folder."""
+    """The app's context on the fixtures: their missions and layouts, Estimates, games and tournament lists
+    saved in a temporary folder."""
     ctx = AppContext(missions_dir=Path(tempfile.mkdtemp()))
     ctx._missions = MissionBook(build_json_dir())
     ctx._estimates = EstimateStore(Path(tempfile.mkdtemp()) / "estimates.json")
     ctx._games = GameStore(Path(tempfile.mkdtemp()))
+    ctx._meta = MetaStore(Path(tempfile.mkdtemp()))
     ctx.test_plans_path = Path(tempfile.mkdtemp()) / "test_plans.json"
     return ctx
 
@@ -68,6 +70,10 @@ class QtWindowsTest(unittest.TestCase):
     def test_tools_are_discovered(self):
         self.assertIn("cogitator", self.tools)
         self.assertFalse(self.tools["cogitator"].needs_armies)         # opens with no list chosen
+        self.assertFalse(self.tools["faction_review"].needs_armies)
+        from command_center.ui.registry import tools
+        apart = [t.key for t in tools() if not t.needs_armies]
+        self.assertEqual(apart[:2], ["cogitator", "faction_review"])    # next to each other, on the left
 
     def test_theme(self):
         from command_center.ui.theme import C, DISPLAY_FAMILY, display_family

@@ -56,8 +56,23 @@ def ability_label(a) -> str:
         return type(a).__name__
 
 
+HEADING = re.compile(r"^[^a-z]*[A-Z][^a-z]*$")               # "ASSAULT DOCTRINE", "SHOCK DISEMBARK MOVE 18.07"
+LABEL = re.compile(r"^([A-Z][A-Z0-9 /'’-]{1,30}):\s+(.+)$")    # "EFFECT: Set up as...", "WHILE MOVING: ..."
+
+
+def _line_html(line: str) -> str:
+    """A line of a rule: an all-capitals one is a heading (class "rule-head"), a "LABEL: text" one has its
+    label in bold."""
+    if HEADING.match(line) and len(line) <= 60:
+        return f'<p class="rule-head">{escape(line)}</p>'
+    m = LABEL.match(line)
+    if m:
+        return f"<p><b>{escape(m.group(1))}:</b> {escape(m.group(2))}</p>"
+    return f"<p>{escape(line)}</p>"
+
+
 def text_html(text: str) -> str:
-    """A rule's plain text (paragraphs, "- " bullet lines) as HTML."""
+    """A rule's plain text (paragraphs, "- " bullet lines) as HTML: headings and labels set apart."""
     out, items = [], []
 
     def close():
@@ -72,7 +87,7 @@ def text_html(text: str) -> str:
                 items.append(escape(line[2:].strip()))
             elif line:
                 close()
-                out.append(f"<p>{escape(line)}</p>")
+                out.append(_line_html(line))
         close()
     return "".join(out)
 

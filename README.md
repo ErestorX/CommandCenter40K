@@ -208,6 +208,30 @@ layouts of that matchup. Battlefield Dominance's is there when the Cogitator ope
 - On game day, **Import Estimate** in the Score Oracle fills the score sheet with the Estimate
   of the matchup you are actually playing.
 
+### Faction Review - one faction, and what wins with it
+
+This one needs no list either. Pick a faction (and its sub-faction, for Space Marines' chapters
+or other books) and browse it in three tabs:
+
+- **Rules & detachments**: the army rules, then each detachment with its rules, enhancements
+  and stratagems.
+- **Datasheets**: every unit of the faction, to filter by name or keyword, with its profiles,
+  weapons, abilities, composition, points and keywords.
+- **Meta analysis**: what tournament lists of the faction say. **Open Listhammer** opens the
+  faction's results in your browser; open a player's list there (the icon on the line of their
+  result), copy it, and paste it in **Add list** with the player's record (4-1, or 3-1-1 with a
+  draw). The app reads the detachments, the Force Disposition and the units as you paste, and
+  shows anything it didn't recognise. Thirty lists or more make a sample worth reading.
+
+The detachments, Force Dispositions and units are then ranked by **success**: the share of the
+faction's wins earned by the lists that chose them. It is how many players chose it (whatever
+they scored) times how well it did against the faction's average: a choice everyone plays and
+that wins as often as the rest scores its popularity; a rare one that wins far more can still
+rank high. A win rate over few games is pulled towards the faction's average, so a single 5-0
+doesn't top the table, and a draw counts as half a win. Next to the tables, the two most
+successful **archetypes**: the lists grouped by detachment and units, each summed up as one list
+(its core units, its flex picks, its usual Force Disposition and its best result).
+
 ## Good to know
 
 - Nothing leaves your computer: lists are in `lists/`, your saved work in `user_data/` (on a Mac,

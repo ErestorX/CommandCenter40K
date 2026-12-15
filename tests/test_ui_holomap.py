@@ -63,7 +63,7 @@ class HolomapTest(unittest.TestCase):
         return [k for k in self.win.placed if k.startswith("attacker")], [k for k in self.win.placed if k.startswith("defender")]
 
     def test_every_tool_is_there(self):
-        self.assertEqual(set(self.tools), {"cogitator", "auspex", "optimizer", "holomap"})
+        self.assertEqual(set(self.tools), {"cogitator", "faction_review", "auspex", "optimizer", "holomap"})
 
     def test_boards_and_info_share_the_room(self):
         win = self.win
