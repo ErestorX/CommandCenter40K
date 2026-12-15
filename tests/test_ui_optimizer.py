@@ -1,5 +1,6 @@
-"""The Engagement Optimizer, without a screen, on the test fixtures: units and their tests, a run on a
-worker thread, and the results explorer. Plans are saved in a temporary folder, never the user's."""
+"""The Engagement Optimizer, without a screen, on the test fixtures: units and their tests (what UWUr
+offers them), a run of UWUr duels on a worker thread, and the results explorer. Plans are saved in a temporary
+folder, never the user's."""
 import os
 import tempfile
 import unittest
@@ -7,13 +8,10 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")       # before Qt starts: no screen is needed, none is used
 
-from PySide6.QtCore import Qt
-from PySide6.QtTest import QTest
-
 from command_center.analysis.army_plans import ArmyPlanStore
-from command_center.analysis.plan import PlanStore
-from command_center.lists import parse_list
-from tests.helpers import FIXTURE_LIST
+from command_center.analysis.plan import FIGHT, SHOOTING, PlanStore
+from command_center.lists.store import load_list
+from tests.helpers import FIXTURE_ARMY, FIXTURE_ENEMY
 from tests.test_ui_auspex import wait_until
 from tests.test_ui_windows import fixture_context
 
@@ -30,7 +28,7 @@ class OptimizerTest(unittest.TestCase):
         cls.ctx._army_plans = ArmyPlanStore(cls.folder / "army_plans.json")
         cls.app = App(cls.ctx)
         cls.app.show()
-        cls.selection = Selection(parse_list(FIXTURE_LIST, cls.ctx.wd), parse_list(FIXTURE_LIST, cls.ctx.wd))
+        cls.selection = Selection(load_list(FIXTURE_ARMY), load_list(FIXTURE_ENEMY))
 
     @classmethod
     def tearDownClass(cls):
@@ -42,18 +40,21 @@ class OptimizerTest(unittest.TestCase):
         self.win = OptimizerWindow(self.app, self.selection, PlanStore(self.plans))
         self.win.show()
         self.addCleanup(self.win.close)
-        self.win.workers_box.setValue(1)                     # in this process: no worker processes in a test
+        self.win.workers = 1                                 # in this process: no worker processes in a test
         self.win.trials_box.setCurrentText("2,000 (fast)")
 
     def plan_two_units(self):
-        """Two attackers and two defenders, the first attacker with a second test."""
+        """Two attackers and two defenders, the attackers with a second test (the first one selected after)."""
         left, right = self.win.left, self.win.right
         for panel in (left, right):
             panel._include_all(False)
-            for u in [u for u in panel.army.units if u.datasheet][:2]:
-                panel.toggle_unit(u.uid)
-        left.toggle_mod("rr_hit_1")
-        left.add_test()
+            for i in sorted(panel.buildable)[:2]:
+                panel.toggle_unit(i)
+        for i in reversed(left.selected_units()):
+            left.units_tree.select(i)
+            left._on_select()
+            left.options.set_ticked("flag:attacker.on_objective", True)      # in both phases
+            left.add_test()
         return left, right
 
     def run_tests(self):
@@ -65,14 +66,30 @@ class OptimizerTest(unittest.TestCase):
     def test_it_is_a_tool(self):
         self.assertTrue(self.tools["optimizer"].needs_armies)
 
+    def test_saved_tests_are_counted_without_making_the_window_wait(self):
+        from command_center.analysis.sweep import default_workers
+        from command_center.ui.tools.optimizer.window import COUNTING, OptimizerWindow
+        left, right = self.plan_two_units()
+        self.win.store.save()
+        again = OptimizerWindow(self.app, self.selection, PlanStore(self.plans))     # with saved tests
+        self.addCleanup(again.close)
+        self.assertEqual(again.summary.text(), COUNTING)                  # open already, counting on a thread
+        self.assertFalse(again.run_btn.isEnabled())
+        again.run()                                                       # not before they are counted
+        self.assertFalse(again._running)
+        self.assertTrue(wait_until(lambda: not again._counting, 60))
+        self.assertEqual(again.summary.text(), self.win.summary.text())   # as counted in the window it came from
+        self.assertTrue(again.run_btn.isEnabled())
+        self.assertEqual(again.workers_lbl.text(), f"on {default_workers()} CPU workers")
+
     def test_units_and_tests(self):
         win = self.win
         left, right = self.plan_two_units()
         self.assertEqual(len(left.selected_units()), 2)
-        first = left.unit
-        self.assertEqual(len(left.plan(first).tests), 2)                     # the one it was given, and the new one
+        first = left.index
+        self.assertEqual([t.label() for t in left.plan(first).tests], ["Nothing selected", "On objective"])
         self.assertEqual(len(left.tests_tree.keys()), 2)
-        self.assertEqual(left.units_tree.row(first.uid).text(0), "✓")
+        self.assertEqual(left.units_tree.row(first).text(0), "✓")
         self.assertIn("2 attacker(s) × 2 defender(s)", win.summary.text())
         self.assertTrue(win.run_btn.isEnabled())
         cases = win._n_cases
@@ -83,43 +100,87 @@ class OptimizerTest(unittest.TestCase):
         left._include_all(False)
         self.assertEqual(win._n_cases, 0)
         self.assertFalse(win.run_btn.isEnabled())
-        self.assertEqual(left.units_tree.row(first.uid).text(0), "")
+        self.assertEqual(left.units_tree.row(first).text(0), "")
 
-    def test_a_value_is_typed_or_picked(self):
-        left = self.win.left
-        left.nb.setCurrentIndex(1)
-        key = next(k for k, v in left.catalogue.items() if v.param and v.param.kind != "choice")
-        choices = left.catalogue[key].param.choices
-        editor = left.edit_value(key)
-        self.assertIs(left.mods_tree.itemWidget(left.mods_tree.row(f"v:{key}"), 2), editor)
-        editor.lineEdit().setText(choices[-1])
-        QTest.keyClick(editor.lineEdit(), Qt.Key_Return)
-        self.assertIsNone(left._editor)
-        self.assertEqual(left.values[key], choices[-1])
-        self.assertEqual(left.mods_tree.row(f"v:{key}").text(0), "✓")       # given a value: ticked for the next test
-        editor = left.edit_value(key)
-        editor.lineEdit().setText("not a value")
-        QTest.keyClick(editor, Qt.Key_Escape)
-        self.assertIsNone(left._editor)
-        self.assertEqual(left.values[key], choices[-1])                       # left as it was
-        self.assertFalse(left.set_value(key, "not a value"))
+    def test_tests_are_made_of_what_uwur_offers(self):
+        left, right = self.win.left, self.win.right
+        self.assertIn("flag:attacker.remained_stationary", left.options.offered)
+        self.assertIn("flag:attacker.charged", left.options.offered)          # either phase
+        self.assertIn("flag:target.in_cover", right.options.offered)
+        self.assertFalse(any(k.startswith("flag:attacker.") for k in right.options.offered))
+        self.assertIn("1 CP", left.options._ticks["strat:Command Re-Roll"].toolTip())     # hovering: the rule's text
+        self.assertTrue(all(len(t.toolTip()) > 20 for t in right.options._ticks.values()))
+        left.options.set_ticked("flag:attacker.charged", True)
+        left.options.set_ticked("strat:Command Re-Roll", True)
+        left._range_box.setEditText('12"')
+        left.phase_ticks[SHOOTING].setChecked(False)
+        self.assertIn('Charged, Command Re-Roll, at 12"', left.draft_label.text())
+        left.add_test()
+        test = left.plan(left.index).tests[-1]
+        self.assertEqual((test.flags, test.stratagems, test.distance, test.phases),
+                         (["attacker.charged"], ["Command Re-Roll"], 12.0, [FIGHT]))
         left._clear_draft()
-        self.assertEqual(left.mods_tree.row(f"v:{key}").text(0), "·")
+        self.assertIn("Nothing selected", left.draft_label.text())
+        left.load_test(len(left.plan(left.index).tests) - 1)                 # ticked again, to make another of it
+        self.assertEqual(left.draft().key(), test.key())
+        self.assertEqual(left.draft().phases, [FIGHT])
+        right.options.set_ticked("flag:target.in_cover", True)
+        right.add_test()
+        atts, defs = self.win.build_specs()
+        a = next(a for a in atts if a.name == left.army.labels[left.index])
+        self.assertEqual([t.label() for t in a.tests[FIGHT]], ["Nothing selected", "Charged, Command Re-Roll, at 12\""])
+        self.assertEqual(a.tests[SHOOTING][0].label(), "Nothing selected")
+        d = next(d for d in defs if d.name == right.army.labels[right.index])
+        self.assertIn("In cover", [t.label() for t in d.tests[SHOOTING]])
+
+    def test_a_supporting_unit_in_a_test(self):
+        left = self.win.left
+        left.units_tree.select(0)                                            # Librarian + Intercessor Squad
+        left._on_select()
+        self.assertEqual([u for u, _ in left.options.support_offers], ["Incursor Squad"])    # UWUr's suggestion
+        self.assertNotIn("flag:target.scanned", left.options.offered)
+        left.options.set_ticked("support:Incursor Squad", True)
+        self.assertIn("flag:target.scanned", left.options.offered)          # what its rule needs: this side's
+        left.options.set_ticked("flag:target.scanned", True)
+        left.phase_ticks[FIGHT].setChecked(False)
+        left.add_test()
+        test = left.plan(0).tests[-1]
+        self.assertEqual((test.support, test.flags), (["Incursor Squad"], ["target.scanned"]))
+        self.assertEqual(test.label(), "with Incursor Squad, Scanned")
+        left._clear_draft()
+        self.assertNotIn("flag:target.scanned", left.options.offered)
+        left.load_test(len(left.plan(0).tests) - 1)
+        self.assertEqual(left.draft().key(), test.key())
+        atts, _ = self.win.build_specs()
+        a = next(a for a in atts if a.name == left.army.labels[0])
+        self.assertEqual(a.tests[SHOOTING][-1].label(), test.label())       # all of it offered: kept
+        self.assertEqual(list(a.helpers), ["Incursor Squad"])
 
     def test_weapons_are_switched_off(self):
-        left = self.win.left
-        loads, on = left._weapon_rows()
-        if not loads:
-            self.skipTest("the fixture's first unit has no weapon")
-        left.toggle_weapon(0)
-        self.assertNotEqual(left._weapon_rows()[1], on)
+        left, win = self.win.left, self.win
+        rows = left.weapon_rows()
+        self.assertTrue(rows)
+        on = [r for r, (ph, w, p) in enumerate(rows) if p == w.default]
+        ph, w, prof = rows[on[0]]
+        name = left.army.labels[left.index]
+        left.plan(left.index).set_included(True, "attacker")
+        fired = lambda: next(a for a in win.build_specs()[0] if a.name == name).weapons.get(ph, [])
+        self.assertIn(w.arg(prof), fired())
+        left.toggle_weapon(on[0])
+        self.assertNotIn(w.arg(prof), fired())
+        self.assertEqual(left.weapons_tree.row(on[0]).text(0), "")
+        others = [r for r, (ph2, w2, p2) in enumerate(rows) if w2 is w and p2 != prof]
+        if others:                                                           # another profile of it: one at a time
+            left.toggle_weapon(others[0])
+            self.assertIn(w.arg(rows[others[0]][2]), fired())
 
     def test_plans_are_saved_on_closing(self):
         self.plan_two_units()
         self.assertFalse(self.plans.exists())
         self.win.close()
         self.assertTrue(self.plans.exists())
-        self.assertEqual(len(PlanStore(self.plans).get(self.win.left.army, "attacker", self.win.left.unit).tests), 2)
+        left = self.win.left
+        self.assertEqual(len(PlanStore(self.plans).get(left.army, "attacker", left.army.labels[left.index]).tests), 2)
 
     def test_run_and_results(self):
         from command_center.ui.tools.optimizer.results import FROM, INTO, MATRIX, PLAN, TABLE

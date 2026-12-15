@@ -1,55 +1,55 @@
 {
- "TestMarines.txt|DemOrks.txt": {
-  "attacker_list": "TestMarines.txt",
-  "defender_list": "DemOrks.txt",
+ "TestMarines.json|DemOrks.json": {
+  "attacker_list": "TestMarines.json",
+  "defender_list": "DemOrks.json",
   "entries": [
    {
-    "attacker": "Intercessor Squad + Librarian",
+    "attacker": "Librarian + Intercessor Squad",
     "units": [
-     "Intercessor Squad",
-     "Librarian"
+     "Librarian",
+     "Intercessor Squad"
     ],
     "primary": {
-     "name": "Beast Snagga Boyz + Beastboss",
+     "name": "Big Mek With Shokk Attack Gun + Tankbustas",
      "units": [
-      "Beast Snagga Boyz",
-      "Beastboss"
+      "Big Mek With Shokk Attack Gun",
+      "Tankbustas"
      ],
-     "frac_wounds": 0.7557,
-     "pts_per_100": 103.12
+     "frac_wounds": 0.8385,
+     "pts_per_100": 155.2
     },
     "secondary": {
-     "name": "Tankbustas + Big Mek with Shokk Attack Gun",
+     "name": "Beastboss + Beast Snagga Boyz",
      "units": [
-      "Tankbustas",
-      "Big Mek with Shokk Attack Gun"
+      "Beastboss",
+      "Beast Snagga Boyz"
      ],
-     "frac_wounds": 0.8688,
-     "pts_per_100": 168.75
+     "frac_wounds": 0.7388,
+     "pts_per_100": 87.19
     }
    },
    {
-    "attacker": "Company Heroes + Captain",
+    "attacker": "Captain + Company Heroes",
     "units": [
-     "Company Heroes",
-     "Captain"
+     "Captain",
+     "Company Heroes"
     ],
     "primary": {
-     "name": "Trukk",
+     "name": "Deffkoptas",
      "units": [
-      "Trukk"
+      "Deffkoptas"
      ],
      "frac_wounds": 1.0,
-     "pts_per_100": 19.43
+     "pts_per_100": 37.43
     },
     "secondary": {
-     "name": "Tankbustas + Big Mek with Shokk Attack Gun",
+     "name": "Beastboss + Beast Snagga Boyz",
      "units": [
-      "Tankbustas",
-      "Big Mek with Shokk Attack Gun"
+      "Beastboss",
+      "Beast Snagga Boyz"
      ],
-     "frac_wounds": 1.0,
-     "pts_per_100": 125.58
+     "frac_wounds": 0.8212,
+     "pts_per_100": 52.56
     }
    },
    {
@@ -63,16 +63,16 @@
       "Stormboyz"
      ],
      "frac_wounds": 1.0,
-     "pts_per_100": 77.78
+     "pts_per_100": 62.93
     },
     "secondary": {
-     "name": "Beast Snagga Boyz + Beastboss",
+     "name": "Beastboss + Beast Snagga Boyz",
      "units": [
-      "Beast Snagga Boyz",
-      "Beastboss"
+      "Beastboss",
+      "Beast Snagga Boyz"
      ],
-     "frac_wounds": 0.3995,
-     "pts_per_100": 119.51
+     "frac_wounds": 0.4426,
+     "pts_per_100": 70.45
     }
    },
    {
@@ -81,21 +81,21 @@
      "Redemptor Dreadnought"
     ],
     "primary": {
-     "name": "Deffkoptas",
+     "name": "Trukk",
      "units": [
-      "Deffkoptas"
+      "Trukk"
      ],
      "frac_wounds": 1.0,
-     "pts_per_100": 47.22
+     "pts_per_100": 17.84
     },
     "secondary": {
-     "name": "Meganobz + Warboss in Mega Armour",
+     "name": "Warboss In Mega Armour + Meganobz",
      "units": [
-      "Meganobz",
-      "Warboss in Mega Armour"
+      "Warboss In Mega Armour",
+      "Meganobz"
      ],
-     "frac_wounds": 0.4969,
-     "pts_per_100": 74.8
+     "frac_wounds": 0.4382,
+     "pts_per_100": 65.22
     }
    }
   ],
@@ -106,59 +106,58 @@
    "defender_tests": "mean",
    "weight": 0.5
   },
-  "updated": "2026-10-12T05:13:50+00:00"
+  "updated": "2026-12-12T14:45:10+00:00"
  },
- "DemOrks.txt|TestMarines.txt": {
-  "attacker_list": "DemOrks.txt",
-  "defender_list": "TestMarines.txt",
+ "DemOrks.json|TestMarines.json": {
+  "attacker_list": "DemOrks.json",
+  "defender_list": "TestMarines.json",
   "entries": [
    {
-    "attacker": "Beast Snagga Boyz + Beastboss",
+    "attacker": "Beastboss + Beast Snagga Boyz",
     "units": [
-     "Beast Snagga Boyz",
-     "Beastboss"
+     "Beastboss",
+     "Beast Snagga Boyz"
     ],
     "primary": {
-     "name": "Company Heroes + Captain",
+     "name": "Captain + Company Heroes",
      "units": [
-      "Company Heroes",
-      "Captain"
+      "Captain",
+      "Company Heroes"
      ],
-     "frac_wounds": 0.5678,
-     "pts_per_100": 65.16
+     "frac_wounds": 0.5447,
+     "pts_per_100": 68.07
     },
     "secondary": {
-     "name": "Intercessor Squad + Librarian",
+     "name": "Incursor Squad",
      "units": [
-      "Intercessor Squad",
-      "Librarian"
+      "Incursor Squad"
      ],
-     "frac_wounds": 0.9733,
-     "pts_per_100": 94.32
+     "frac_wounds": 1.0,
+     "pts_per_100": 54.55
     }
    },
    {
-    "attacker": "Meganobz + Warboss in Mega Armour",
+    "attacker": "Warboss In Mega Armour + Meganobz",
     "units": [
-     "Meganobz",
-     "Warboss in Mega Armour"
+     "Warboss In Mega Armour",
+     "Meganobz"
     ],
     "primary": {
      "name": "Redemptor Dreadnought",
      "units": [
       "Redemptor Dreadnought"
      ],
-     "frac_wounds": 0.6524,
-     "pts_per_100": 25.67
+     "frac_wounds": 0.7463,
+     "pts_per_100": 34.85
     },
     "secondary": {
-     "name": "Company Heroes + Captain",
+     "name": "Captain + Company Heroes",
      "units": [
-      "Company Heroes",
-      "Captain"
+      "Captain",
+      "Company Heroes"
      ],
-     "frac_wounds": 0.6531,
-     "pts_per_100": 56.26
+     "frac_wounds": 0.62,
+     "pts_per_100": 54.86
     }
    },
    {
@@ -167,45 +166,45 @@
      "Stormboyz"
     ],
     "primary": {
-     "name": "Intercessor Squad + Librarian",
+     "name": "Librarian + Intercessor Squad",
      "units": [
-      "Intercessor Squad",
-      "Librarian"
+      "Librarian",
+      "Intercessor Squad"
      ],
-     "frac_wounds": 0.3829,
-     "pts_per_100": 87.25
+     "frac_wounds": 0.3999,
+     "pts_per_100": 91.76
     },
     "secondary": {
      "name": "Incursor Squad",
      "units": [
       "Incursor Squad"
      ],
-     "frac_wounds": 0.5854,
-     "pts_per_100": 65.94
+     "frac_wounds": 0.6288,
+     "pts_per_100": 71.38
     }
    },
    {
-    "attacker": "Tankbustas + Big Mek with Shokk Attack Gun",
+    "attacker": "Big Mek With Shokk Attack Gun + Tankbustas",
     "units": [
-     "Tankbustas",
-     "Big Mek with Shokk Attack Gun"
+     "Big Mek With Shokk Attack Gun",
+     "Tankbustas"
     ],
     "primary": {
      "name": "Redemptor Dreadnought",
      "units": [
       "Redemptor Dreadnought"
      ],
-     "frac_wounds": 0.9856,
-     "pts_per_100": 48.69
+     "frac_wounds": 0.7182,
+     "pts_per_100": 21.8
     },
     "secondary": {
-     "name": "Company Heroes + Captain",
+     "name": "Captain + Company Heroes",
      "units": [
-      "Company Heroes",
-      "Captain"
+      "Captain",
+      "Company Heroes"
      ],
-     "frac_wounds": 0.8611,
-     "pts_per_100": 62.84
+     "frac_wounds": 0.5981,
+     "pts_per_100": 43.95
     }
    },
    {
@@ -214,21 +213,21 @@
      "Deffkoptas"
     ],
     "primary": {
+     "name": "Librarian + Intercessor Squad",
+     "units": [
+      "Librarian",
+      "Intercessor Squad"
+     ],
+     "frac_wounds": 0.3525,
+     "pts_per_100": 65.83
+    },
+    "secondary": {
      "name": "Incursor Squad",
      "units": [
       "Incursor Squad"
      ],
-     "frac_wounds": 0.5158,
-     "pts_per_100": 44.58
-    },
-    "secondary": {
-     "name": "Intercessor Squad + Librarian",
-     "units": [
-      "Intercessor Squad",
-      "Librarian"
-     ],
-     "frac_wounds": 0.2733,
-     "pts_per_100": 45.77
+     "frac_wounds": 0.6784,
+     "pts_per_100": 63.08
     }
    },
    {
@@ -237,21 +236,21 @@
      "Trukk"
     ],
     "primary": {
+     "name": "Librarian + Intercessor Squad",
+     "units": [
+      "Librarian",
+      "Intercessor Squad"
+     ],
+     "frac_wounds": 0.1997,
+     "pts_per_100": 51.77
+    },
+    "secondary": {
      "name": "Incursor Squad",
      "units": [
       "Incursor Squad"
      ],
-     "frac_wounds": 0.2554,
-     "pts_per_100": 31.32
-    },
-    "secondary": {
-     "name": "Intercessor Squad + Librarian",
-     "units": [
-      "Intercessor Squad",
-      "Librarian"
-     ],
-     "frac_wounds": 0.1824,
-     "pts_per_100": 46.68
+     "frac_wounds": 0.2795,
+     "pts_per_100": 35.29
     }
    }
   ],
@@ -262,6 +261,6 @@
    "defender_tests": "mean",
    "weight": 0.5
   },
-  "updated": "2026-10-12T05:10:12+00:00"
+  "updated": "2026-12-12T14:45:29+00:00"
  }
 }

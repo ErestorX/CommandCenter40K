@@ -10,7 +10,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QSplitter, QTextBrowser, QVBoxLayout, QWidget
 
 from command_center.deploy.roster import RosterRow, roster
-from command_center.lists import ArmyList
+from command_center.lists.store import SavedList, faction_name
 from command_center.ui.theme import C
 from command_center.ui.widgets import Panel, Table, button, label
 
@@ -94,7 +94,7 @@ class SidePanel(Panel):
     def disposition(self, role: str) -> str:
         return self.dispositions[role]
 
-    def _player_column(self, role: str, army: ArmyList) -> QWidget:
+    def _player_column(self, role: str, army: SavedList) -> QWidget:
         """Title with the army's Force Disposition opposite (as its list sets it), then the army's name,
         then its primary mission."""
         book = self.win.ctx.missions
@@ -111,7 +111,7 @@ class SidePanel(Panel):
         badge = ("att-badge" if role == "attacker" else "def-badge") if fd else "muted-badge"
         head.addWidget(label(fd.upper() if fd else "NO FORCE DISPOSITION", badge))
         col.addLayout(head)
-        name = army.faction or army.path.stem
+        name = faction_name(self.win.ctx.engine, army)
         note = "" if fd else "  ·  its list sets none (Configuration: \"Force Disposition: ...\")"
         col.addWidget(label(name + note, "muted", wrap=True))
         text = self.texts[role] = QTextBrowser()
@@ -129,19 +129,19 @@ class SidePanel(Panel):
                                  '<p class="legend">Both lists need a Force Disposition to know this mission.</p>')
 
     # ---------------------------------------------------------------- armies
-    def _army_view(self, role: str, army: ArmyList) -> QWidget:
+    def _army_view(self, role: str, army: SavedList) -> QWidget:
         f = QWidget()
         col = QVBoxLayout(f)
         col.setContentsMargins(0, 6, 0, 0)
         col.setSpacing(0)
-        rows = roster(army, self.win.ctx.wd)
+        rows = roster(army, self.win.ctx.engine)
         self.rows[role] = {r.key: r for r in rows}
         head = QHBoxLayout()
         head.setSpacing(8)
         head.addWidget(label(role.upper(), "att" if role == "attacker" else "def"))
-        head.addWidget(label(f"{army.faction}  ·  {army.points} pts"), 1)
+        head.addWidget(label(f"{faction_name(self.win.ctx.engine, army)}  ·  {sum(r.points for r in rows)} pts"), 1)
         col.addLayout(head)
-        dets = ", ".join(army.detachment_names)
+        dets = ", ".join(army.spec.detachments)
         col.addWidget(label(f"{dets}  ·  {len(rows)} units on the table, {sum(r.models for r in rows)} models"
                             "  ·  click ✓ to put a unit on the maps", "muted", wrap=True))
         col.addSpacing(2)

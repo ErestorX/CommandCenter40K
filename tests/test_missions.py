@@ -152,35 +152,27 @@ class UpdateTest(unittest.TestCase):
 
 
 class FetchCommandTest(unittest.TestCase):
-    """`python -m command_center fetch --from-dir` with CSVs and the saved page, the layouts from a fake site."""
+    """`python -m command_center fetch --from-dir` with the saved page, the layouts from a fake site."""
 
-    def test_csvs_missions_and_layouts_share_the_manifest(self):
+    def test_missions_and_layouts_share_the_manifest(self):
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "out"
-            with mock.patch.object(fetch_mod, "fetch", FakeSite()), mock.patch.object(fetch_mod, "log"), \
-                    mock.patch("command_center.data.layouts.time.sleep"):
+            with mock.patch.object(fetch_mod, "fetch", FakeSite()), mock.patch.object(fetch_mod, "log"),                     mock.patch("command_center.data.layouts.time.sleep"):
                 fetch_mod.main(["--out", str(out), "--from-dir", str(FIX)])
                 ed = out / "wh40k11ed"
                 manifest = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
-                self.assertIn("Datasheets", manifest["tables"])
                 self.assertEqual(manifest["missions"]["counts"]["secondary_missions"], 2)
                 self.assertEqual(manifest["layouts"]["count"], 2)
+                self.assertIn("UWUr", manifest["attribution"])
                 self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
-                # a CSV-only rebuild keeps both entries
-                fetch_mod.main(["--out", str(out), "--from-dir", str(FIX), "--no-missions"])
-                manifest = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
-                self.assertIn("missions", manifest)
-                self.assertIn("layouts", manifest)
+                self.assertFalse((ed / "raw").exists())                     # no army data: UWUr has it
+                fetch_mod.main(["--out", str(out), "--rebuild-json"])       # from what was saved
+                self.assertEqual(json.loads((ed / "manifest.json").read_text(encoding="utf-8"))["missions"],
+                                 manifest["missions"])
 
 
 class AutoUpdateTest(unittest.TestCase):
     """What the app relies on to fetch by itself: when the data was last checked, and update()."""
-
-    @staticmethod
-    def site(url):
-        """The CSV export, from the fixtures; nothing else is published."""
-        path = FIX / url.rsplit("/", 1)[-1]
-        return path.read_bytes() if url.endswith(".csv") and path.exists() else None
 
     def test_stale_without_data_or_after_a_day(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -198,33 +190,30 @@ class AutoUpdateTest(unittest.TestCase):
             (ed / "manifest.json").write_text("not json", encoding="utf-8")
             self.assertTrue(fetch_mod.is_stale(ed, now=now))
 
-    def test_update_checks_the_site_and_notes_it(self):
+    def test_update_checks_the_sites_and_notes_it(self):
         with tempfile.TemporaryDirectory() as tmp:
             ed = Path(tmp) / "wh40k11ed"
             messages = []
             fetch_mod.set_log(messages.append)
             try:
-                with mock.patch.object(fetch_mod, "fetch", self.site), mock.patch.object(fetch_mod.time, "sleep"):
-                    self.assertTrue(fetch_mod.update(ed, with_missions=False))          # first time: built
-                    first = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
-                    self.assertTrue((ed / "raw" / "Datasheets.csv").exists())
+                with mock.patch.object(fetch_mod, "fetch", FakeSite()),                         mock.patch("command_center.data.layouts.time.sleep"):
+                    self.assertTrue(fetch_mod.update(ed))                       # first time: built
+                    self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
                     self.assertFalse(fetch_mod.is_stale(ed))
                     fetch_mod.mark_checked(ed, datetime(2026, 1, 1, tzinfo=timezone.utc))
                     self.assertTrue(fetch_mod.is_stale(ed))
-                    self.assertFalse(fetch_mod.update(ed, with_missions=False))         # nothing new on the site
-                    again = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
-                    self.assertFalse(fetch_mod.is_stale(ed))                            # but checked: not due again
-                    self.assertEqual(again["fetched_at"], first["fetched_at"])
+                    self.assertFalse(fetch_mod.update(ed))                      # nothing new on the sites
+                    self.assertFalse(fetch_mod.is_stale(ed))                    # but checked: not due again
             finally:
                 fetch_mod.set_log(None)
-            self.assertTrue(any("Already up to date" in m for m in messages))
+            self.assertTrue(any("already up to date" in m.lower() for m in messages))
 
-    def test_unreachable_site_changes_nothing(self):
+    def test_unreachable_sites_change_nothing(self):
         def down(url):
             raise RuntimeError(f"failed to fetch {url}: no network")
         with tempfile.TemporaryDirectory() as tmp:
             ed = Path(tmp) / "wh40k11ed"
-            with mock.patch.object(fetch_mod, "fetch", down), mock.patch.object(fetch_mod, "log"):
+            with mock.patch.object(fetch_mod, "fetch", down), mock.patch.object(fetch_mod, "log"),                     mock.patch("command_center.data.layouts.time.sleep"):
                 with self.assertRaises(RuntimeError):
                     fetch_mod.update(ed)
             self.assertFalse((ed / "manifest.json").exists())                # still due for a check next time
@@ -233,3 +222,50 @@ class AutoUpdateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TidyTest(unittest.TestCase):
+    """The data of an earlier version (wahapedia_data, with Wahapedia's army data) moved to where this one
+    keeps it, without what it no longer uses."""
+
+    def make_legacy(self, root: Path) -> Path:
+        ed = root / "wahapedia_data" / "wh40k11ed"
+        for folder in ("raw", "json/factions", "archive/2026_10_12", "missions/json", "missions/raw"):
+            (ed / folder).mkdir(parents=True)
+        (ed / "raw" / "Datasheets.csv").write_text("x", encoding="utf-8")
+        (ed / "README.txt").write_text("x", encoding="utf-8")
+        (ed / "missions" / "json" / "layouts.json").write_text("[]", encoding="utf-8")
+        old = {"attribution": "a", "source": "s", "last_update": "u", "edition": "e", "tables": {},
+               "missing_tables": [], "fetched_at": "2026-12-11T03:00:14+00:00", "missions": {"sha256": "m"}}
+        (ed / "manifest.json").write_text(json.dumps(old), encoding="utf-8")
+        (root / "wahapedia_data" / "bsdata").mkdir()
+        return ed
+
+    def test_the_old_folder_is_moved_and_its_army_data_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_legacy(root)
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")
+            ed = root / "mission_data" / "wh40k11ed"
+            self.assertEqual(sorted(p.name for p in ed.iterdir()), ["manifest.json", "missions"])
+            self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
+            self.assertFalse((root / "wahapedia_data").exists())
+            manifest = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest, {"attribution": "a", "missions": {"sha256": "m"},
+                                        "checked_at": "2026-12-11T03:00:14+00:00"})     # still not due for a check
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")              # nothing more to do
+            self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
+
+    def test_what_this_version_has_is_kept_and_anything_unknown_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = self.make_legacy(root)
+            (legacy / "notes.txt").write_text("mine", encoding="utf-8")
+            new = root / "mission_data" / "wh40k11ed"
+            (new / "missions").mkdir(parents=True)
+            (new / "manifest.json").write_text('{"checked_at": "2026-12-14T00:00:00+00:00"}', encoding="utf-8")
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")
+            self.assertFalse((new / "missions" / "json").exists())                     # its own, not the old copy
+            self.assertEqual(json.loads((new / "manifest.json").read_text(encoding="utf-8")),
+                             {"checked_at": "2026-12-14T00:00:00+00:00"})
+            self.assertEqual(sorted(p.name for p in legacy.iterdir()), ["notes.txt"])

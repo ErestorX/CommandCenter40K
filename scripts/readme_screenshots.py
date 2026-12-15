@@ -3,7 +3,7 @@
     python scripts/readme_screenshots.py                        every screenshot, into assets/screenshots
     python scripts/readme_screenshots.py --out shots launcher   only some, into another folder
 
-The app is opened on the demonstration lists (lists/DemOrks.txt attacking lists/TestMarines.txt) and on
+The app is opened on the demonstration lists (lists/DemOrks.json attacking lists/TestMarines.json) and on
 a temporary copy of the work saved for them (assets/demo/user_data): your own user_data is neither read
 nor written. Each window is pictured by Qt itself (what it holds, without its title bar): it need not be
 in front, and the mouse and the keyboard can be used meanwhile (about half a minute; the Engagement
@@ -37,7 +37,7 @@ def main(out: Path, only: set[str]) -> None:
     qt = application()
     app = App(AppContext())
     app.show()
-    orks, marines = config.LISTS_DIR / "DemOrks.txt", config.LISTS_DIR / "TestMarines.txt"
+    orks, marines = config.LISTS_DIR / "DemOrks.json", config.LISTS_DIR / "TestMarines.json"
 
     def pump(seconds=0.5, until=None):
         """Let the app run: for that long, or until something is true (two minutes at most)."""
@@ -65,8 +65,8 @@ def main(out: Path, only: set[str]) -> None:
     pump(0.8)
     shot("launcher", app)
     dlg = AddListDialog(app.launcher.dfn, app, "defender", lambda p: None)
-    dlg.text.setPlainText(marines.read_text(encoding="utf-8"))
-    dlg.name.setText("TestMarines v2")
+    dlg.link.setText("https://www.newrecruit.eu/app/list/AwCnh")
+    dlg.name.setText("Blood Angels")
     dlg.open()
     pump(0.8)
     shot("add-list", dlg)
@@ -75,13 +75,14 @@ def main(out: Path, only: set[str]) -> None:
 
     # ---------------------------------------------------------------- Armies Auspex
     win = app.open_tool("auspex", sel)
-    tank = next(u for u in sel.attacker.units if u.label.startswith("Tankbustas"))
-    inter = next(u for u in sel.defender.units if u.label.startswith("Intercessor"))
+    tank = next(i for i, name in enumerate(sel.attacker.labels) if "Tankbustas" in name)
+    inter = next(i for i, name in enumerate(sel.defender.labels) if "Intercessor" in name)
     for panel, unit in ((win.left, tank), (win.right, inter)):
-        panel.units_tree.select(unit.uid)
+        panel.units_tree.select(unit)
         panel.on_unit()
     win.left._range_box.setEditText('12"')
-    win.right.checks["cover"].setChecked(True)
+    win.left.options.set_ticked("flag:attacker.remained_stationary", True)
+    win.right.options.set_ticked("flag:target.in_cover", True)
     win.results.status.setText("")
     pump(until=lambda: "simulated" in win.results.status.text() and not win._timer.isActive())
     shot("armies-auspex", win)
@@ -89,12 +90,13 @@ def main(out: Path, only: set[str]) -> None:
 
     # ---------------------------------------------------------------- Engagement Optimizer and its results
     win = app.open_tool("optimizer", sel)
-    deff = next(u for u in sel.attacker.units if u.label.startswith("Deffkoptas"))
-    dread = next(u for u in sel.defender.units if u.label.startswith("Redemptor"))
+    deff = next(i for i, name in enumerate(sel.attacker.labels) if name.startswith("Deffkoptas"))
+    dread = next(i for i, name in enumerate(sel.defender.labels) if name.startswith("Redemptor"))
     for panel, unit in ((win.left, deff), (win.right, dread)):
-        panel.units_tree.select(unit.uid)
+        panel.units_tree.select(unit)
         panel._on_select()
-    win.left.nb.setCurrentIndex(1)                              # its tests, with the Value column
+    win.left.nb.setCurrentIndex(1)                              # its tests: what UWUr offers it
+    win.left.load_test(len(win.left.plan(deff).tests) - 1)
     shot("engagement-optimizer", win)
     if not only or only & {"optimizer-army-plan", "optimizer-matrix"}:
         win.run()
@@ -115,7 +117,7 @@ def main(out: Path, only: set[str]) -> None:
         m.rng = random.Random(7 + i)                            # the same spots at every run
     for role, wanted in (("attacker", ("Meganobz", "Tankbustas", "Deffkoptas")), ("defender", ("",))):
         for key, row in win.side.rows[role].items():
-            if row.name.startswith(wanted):
+            if any(w in row.name for w in wanted):
                 win.side.toggle(role, key)
     key = next(f"attacker:{k}" for k, row in win.side.rows["attacker"].items() if row.name.startswith("Deffkoptas"))
     win.maps[0].pick(key)

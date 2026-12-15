@@ -9,11 +9,12 @@ import gc
 import sys
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QMessageBox, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from command_center.context import AppContext
 from command_center.lists.library import install_demo
 from command_center.ui.appupdate import update_app
+from command_center.ui.keydialog import ensure_key
 from command_center.ui.launcher import Launcher
 from command_center.ui.registry import Selection, discover, get_tool
 from command_center.ui.screen import fill_screen, put_away, show_again
@@ -89,23 +90,19 @@ class App(QWidget):
             show_again(self)
 
 
-def main(data_dir: str | None = None) -> None:
-    """data_dir: a folder of Wahapedia CSVs to use as it is; without one, the app's own data, which is
-    fetched again first when its last check is more than a day old."""
+def main() -> None:
+    """The app: its missions and layouts fetched again first when their last check is more than a day old.
+    Army data is UWUr's, which comes with it, encrypted: the key window first while it doesn't open. The app
+    starts without a connection too."""
     discover()
     use_bundled_certificates()
     install_demo()
     qt = application()
-    if data_dir is None:
-        if update_app():                   # the packaged app is installing its new version: it comes back
-            raise SystemExit(0)
-        refresh_data()
-    try:
-        ctx = AppContext(data_dir)
-    except FileNotFoundError as e:
-        QMessageBox.critical(None, "Command Center 40K", f"{e}\n\nThe data could not be downloaded: check the "
-                             "connection and start the app again, or run:  python -m command_center fetch")
-        raise SystemExit(1)
-    win = App(ctx)
+    if update_app():                       # the packaged app is installing its new version: it comes back
+        raise SystemExit(0)
+    refresh_data()
+    if not ensure_key():                   # no key to UWUr's database: the user quit
+        raise SystemExit(0)
+    win = App(AppContext())
     win.show()
     raise SystemExit(qt.exec())

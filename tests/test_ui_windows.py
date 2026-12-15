@@ -14,14 +14,14 @@ from command_center.context import AppContext
 from command_center.data.missionbook import MissionBook
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
-from tests.helpers import FIXTURE_DATA, FIXTURE_LIST
+from tests.helpers import FIXTURE_ARMY
 from tests.test_holomap import build_json_dir
 
 
 def fixture_context() -> AppContext:
     """The app's context on the fixtures: their missions and layouts, Estimates and games saved in a
     temporary folder."""
-    ctx = AppContext(FIXTURE_DATA)
+    ctx = AppContext(missions_dir=Path(tempfile.mkdtemp()))
     ctx._missions = MissionBook(build_json_dir())
     ctx._estimates = EstimateStore(Path(tempfile.mkdtemp()) / "estimates.json")
     ctx._games = GameStore(Path(tempfile.mkdtemp()))
@@ -84,8 +84,8 @@ class QtWindowsTest(unittest.TestCase):
         from command_center.ui.launcher import DEMO_TAG
         lists = Path(tempfile.mkdtemp()) / "lists"
         lists.mkdir()
-        for name in ("Zeta.txt", "Alpha.txt", *DEMO_LISTS):
-            shutil.copy(FIXTURE_LIST, lists / name)
+        for name in ("Zeta.json", "Alpha.json", *DEMO_LISTS):
+            shutil.copy(FIXTURE_ARMY, lists / name)
         was, launcher_module.LISTS_DIR = launcher_module.LISTS_DIR, lists      # the launcher's folder, for this test
         self.addCleanup(setattr, launcher_module, "LISTS_DIR", was)
         ctx = fixture_context()
@@ -96,67 +96,151 @@ class QtWindowsTest(unittest.TestCase):
         texts = [box.item(i).text() for i in range(box.count())]
         self.assertEqual(texts, ["Alpha", "Zeta", "", f"DemOrks   {DEMO_TAG}", f"TestMarines   {DEMO_TAG}"])    # the user's first
         self.assertFalse(box.item(2).flags() & Qt.ItemIsSelectable)        # the room between the two: not a list
-        self.assertEqual([p.name for p in att.paths], ["Alpha.txt", "Zeta.txt", *DEMO_LISTS])
-        self.assertEqual((att.selected_path.name, dfn.selected_path.name), ("Alpha.txt", "Zeta.txt"))    # chosen at first
+        self.assertEqual([p.name for p in att.paths], ["Alpha.json", "Zeta.json", *DEMO_LISTS])
+        self.assertEqual((att.selected_path.name, dfn.selected_path.name), ("Alpha.json", "Zeta.json"))    # chosen at first
 
         att.select(lists / DEMO_LISTS[0])                                  # a demonstration list: not to delete
         self.assertFalse(att.delete_btn.isEnabled())
         att.delete(ask=False)
         self.assertTrue((lists / DEMO_LISTS[0]).exists())
-        att.select(FIXTURE_LIST)                                           # nor a file from elsewhere
+        att.select(FIXTURE_ARMY)                                           # nor a file from elsewhere
         self.assertFalse(att.delete_btn.isEnabled())
         att.delete(ask=False)
-        self.assertTrue(FIXTURE_LIST.exists())
+        self.assertTrue(FIXTURE_ARMY.exists())
 
-        ctx.army_plans.put(SavedPlan("Zeta.txt", DEMO_LISTS[0], [PlanEntry("A", ["A"], None, None)], [], {}))
-        ctx.games.save(DEMO_LISTS[1], "Zeta.txt", {"units": []})
+        ctx.army_plans.put(SavedPlan("Zeta.json", DEMO_LISTS[0], [PlanEntry("A", ["A"], None, None)], [], {}))
+        ctx.games.save(DEMO_LISTS[1], "Zeta.json", {"units": []})
         ctx.games.save(DEMO_LISTS[0], DEMO_LISTS[1], {"units": []})
-        att.select(lists / "Zeta.txt")                                     # one of the user's: deleted, on both sides
+        att.select(lists / "Zeta.json")                                     # one of the user's: deleted, on both sides
         self.assertTrue(att.delete_btn.isEnabled())
-        self.assertEqual(dfn.selected_path, lists / "Zeta.txt")
+        self.assertEqual(dfn.selected_path, lists / "Zeta.json")
         bin_was, launcher_module.to_bin = launcher_module.to_bin, (lambda path: path.unlink())      # no bin in a test
         self.addCleanup(setattr, launcher_module, "to_bin", bin_was)
         att.delete(ask=False)
-        self.assertFalse((lists / "Zeta.txt").exists())
+        self.assertFalse((lists / "Zeta.json").exists())
         for picker in (att, dfn):
-            self.assertNotIn(lists / "Zeta.txt", picker.paths)
+            self.assertNotIn(lists / "Zeta.json", picker.paths)
             self.assertIsNone(picker.selected_path)
             self.assertIsNone(picker.army)
             self.assertFalse(picker.delete_btn.isEnabled())
         self.assertIsNone(app.launcher.selection)
-        self.assertEqual(ctx.list_data("Zeta.txt"), {"tests": 0, "army plans": 0, "games": 0})     # what was saved for it too
+        self.assertEqual(ctx.list_data("Zeta.json"), {"tests": 0, "army plans": 0, "games": 0})     # what was saved for it too
         self.assertEqual(len(ctx.games.of_list(DEMO_LISTS[0])), 1)         # the others' is still there
         self.assertEqual([box.item(i).text() for i in range(box.count())][:3], ["Alpha", "SpaceMarines", ""])    # the file from elsewhere stays listed
         att.delete(ask=False)                                              # nothing selected: nothing happens
-        self.assertTrue((lists / "Alpha.txt").exists())
+        self.assertTrue((lists / "Alpha.json").exists())
 
     def test_launcher_picks_lists(self):
         launcher = self.app.launcher
         launcher.att.select(None)
         launcher.dfn.select(None)
         self.assertIsNone(launcher.selection)
-        launcher.att.select(FIXTURE_LIST)
-        self.assertEqual(launcher.att.selected_path, FIXTURE_LIST)
+        launcher.att.select(FIXTURE_ARMY)
+        self.assertEqual(launcher.att.selected_path, FIXTURE_ARMY)
         self.assertIn("units", launcher.att.preview.text())
         self.assertIsNone(launcher.selection)                              # one side only
-        launcher.dfn.select(FIXTURE_LIST)
+        launcher.dfn.select(FIXTURE_ARMY)
         self.assertIsNotNone(launcher.selection)
         launcher.att.select(None)
         launcher.swap()
-        self.assertEqual((launcher.att.selected_path, launcher.dfn.selected_path), (FIXTURE_LIST, None))
+        self.assertEqual((launcher.att.selected_path, launcher.dfn.selected_path), (FIXTURE_ARMY, None))
         launcher.att.refresh()                                             # a list from elsewhere stays listed
-        self.assertEqual(launcher.att.selected_path, FIXTURE_LIST)
+        self.assertEqual(launcher.att.selected_path, FIXTURE_ARMY)
 
     def test_add_list_refuses_what_is_not_a_list(self):
         from command_center.ui.launcher import AddListDialog
         saved = []
         dialog = AddListDialog(self.app.launcher.att, self.app, "attacker", saved.append)
-        dialog.text.setPlainText("not an army list")
+        dialog.link.setText("not a link at all")
         dialog.name.setText("Nothing")
         dialog.save()
-        self.assertTrue(dialog.problem.text())
+        self.assertIn("isn't a NewRecruit list link", dialog.problem.text())
+        dialog.link.setText("https://www.newrecruit.eu/app/list/AbCd1")
+        dialog.name.setText("")
+        dialog.save()
+        self.assertIn("name", dialog.problem.text())
+        self.assertIsNone(dialog.task)                                     # nothing fetched
         self.assertEqual(saved, [])
         dialog.reject()
+
+    def test_a_list_is_updated_from_its_link(self):
+        from command_center.lists.store import load_list, save_list
+        from command_center.ui import launcher as launcher_module
+        from command_center.ui.app import App
+        from tests.helpers import FIXTURE_ENEMY
+        from tests.test_ui_auspex import wait_until
+        lists = Path(tempfile.mkdtemp())
+        mine = save_list(load_list(FIXTURE_ARMY).spec, lists / "Mine.json", "https://www.newrecruit.eu/app/list/AbCd1").path
+        save_list(load_list(FIXTURE_ARMY).spec, lists / "Unlinked.json")            # made by hand: no link
+        was, launcher_module.LISTS_DIR = launcher_module.LISTS_DIR, lists
+        self.addCleanup(setattr, launcher_module, "LISTS_DIR", was)
+        asked = []
+
+        def fetched_again(engine, saved):                       # NewRecruit, as a test has it: the list changed there
+            asked.append(saved.source)
+            if len(asked) > 1:
+                raise ValueError("NewRecruit list 'AbCd1' not found (deleted or private?)")
+            return save_list(load_list(FIXTURE_ENEMY).spec, saved.path, saved.source)
+        fetch_was, launcher_module.refetch = launcher_module.refetch, fetched_again
+        self.addCleanup(setattr, launcher_module, "refetch", fetch_was)
+        app = App(fixture_context())                            # its own: the event loop runs while the list is fetched
+        self.addCleanup(app.close)
+        att, dfn = app.launcher.att, app.launcher.dfn
+        att.select(lists / "Unlinked.json")
+        self.assertFalse(att.update_btn.isEnabled())            # no link to fetch it from
+        att.select(mine)
+        dfn.select(mine)
+        self.assertTrue(att.update_btn.isEnabled())
+        self.assertIn("Space Marines", att.preview.text())
+        att.update_list(ask=False)
+        self.assertTrue(wait_until(lambda: att.updating is None))
+        self.assertEqual(asked, ["https://www.newrecruit.eu/app/list/AbCd1"])
+        for picker in (att, dfn):                               # both sides read it again
+            self.assertIn("Orks", picker.preview.text())
+            self.assertEqual(picker.army.title, "DemOrks")
+        att.update_list(ask=False)
+        self.assertTrue(wait_until(lambda: att.updating is None))
+        self.assertIn("could not be updated", att.preview.text())
+        self.assertIn("not found", att.preview.text())
+        self.assertEqual(load_list(mine).title, "DemOrks")       # as it was
+        self.assertTrue(att.update_btn.isEnabled())
+
+    def test_add_list_from_a_link(self):
+        import shutil
+
+        from command_center.ui import launcher as launcher_module
+        from command_center.ui.launcher import AddListDialog
+        from tests.test_ui_auspex import wait_until
+        lists = Path(tempfile.mkdtemp())
+        was, launcher_module.LISTS_DIR = launcher_module.LISTS_DIR, lists
+        self.addCleanup(setattr, launcher_module, "LISTS_DIR", was)
+        asked = []
+
+        def fetched(engine, link, name, folder):              # NewRecruit, as a test has it
+            asked.append(link)
+            if "Gone" in link:
+                raise ValueError("NewRecruit list 'Gone' not found (deleted or private?)")
+            path = folder / f"{name}.json"
+            shutil.copy(FIXTURE_ARMY, path)
+            return type("Saved", (), {"path": path})()
+        add_was, launcher_module.add_from_link = launcher_module.add_from_link, fetched
+        self.addCleanup(setattr, launcher_module, "add_from_link", add_was)
+        from command_center.ui.app import App
+        app = App(fixture_context())                    # its own: the event loop runs while the list is fetched
+        self.addCleanup(app.close)
+        saved = []
+        dialog = AddListDialog(app.launcher.att, app, "attacker", saved.append)
+        dialog.link.setText("https://www.newrecruit.eu/app/list/Gone1")
+        dialog.name.setText("Mine")
+        dialog.save()
+        self.assertTrue(wait_until(lambda: dialog.task is None))
+        self.assertIn("not found", dialog.problem.text())
+        self.assertEqual(saved, [])
+        dialog.link.setText("https://www.newrecruit.eu/app/list/AbCd1")
+        dialog.save()
+        self.assertTrue(wait_until(lambda: dialog.task is None))
+        self.assertEqual(saved, [lists / "Mine.json"])
+        self.assertEqual(asked[-1], "https://www.newrecruit.eu/app/list/AbCd1")
 
     def test_update_window_reports_and_closes(self):
         from command_center.ui import updater
@@ -238,7 +322,8 @@ class QtWindowsTest(unittest.TestCase):
         win.back()
         self.assertTrue(self.app.isVisible())                              # no tool left open: the launcher is back
         self.assertEqual(self.app.open_windows, [])
-        self.assertEqual(self.app.launcher.size(), size)                   # and takes the room it had
+        launcher = self.app.launcher                                       # and takes the room it had
+        self.assertEqual(launcher.size(), size.expandedTo(launcher.minimumSizeHint()))   # (never less than it needs)
 
 
 if __name__ == "__main__":

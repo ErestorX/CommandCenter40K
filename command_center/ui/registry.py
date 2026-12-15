@@ -23,15 +23,15 @@ from typing import TYPE_CHECKING, Callable
 if TYPE_CHECKING:
     from PySide6.QtWidgets import QWidget
 
-    from command_center.lists import ArmyList
+    from command_center.lists.store import SavedList
     from command_center.ui.app import App
 
 
 @dataclass(frozen=True)
 class Selection:
     """What the launcher hands to a tool."""
-    attacker: "ArmyList"
-    defender: "ArmyList"
+    attacker: "SavedList"
+    defender: "SavedList"
 
 
 @dataclass(frozen=True)

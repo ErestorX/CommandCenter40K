@@ -33,6 +33,7 @@ from command_center.deploy.games import score_from_dict, score_to_dict
 from command_center.deploy.scoring import (BATTLE_READY, COLUMNS, PRIMARY_MAX, ROUND_MAX, ROUNDS, SECONDARY_CELLS,
                                            SECONDARY_MAX, SECONDARY_MISSION_MAX, PlayerScore, SecondaryRow,
                                            primary_options, wtc)
+from command_center.lists.store import faction_name
 from command_center.ui.screen import screen_height
 from command_center.ui.theme import C, DIFFICULTY_COLORS, NO_ESTIMATE, display_family
 from command_center.ui.views.scoresheet import OVER_INK, Counter, FaceToFace, PrimaryRows, column_headers, show_vp, summary_row
@@ -389,7 +390,7 @@ class ScoreOracle(QWidget):
                 self.primary_names[role] = primaries[role]
                 self.scores[role].set_options(primary_options(mission))
                 self._build_player(role)
-            self.side_labels[role].setText(f"{army.faction or army.path.stem}\n{fd[role] or 'No Force Disposition'}")
+            self.side_labels[role].setText(f"{faction_name(d.ctx.engine, army)}\n{fd[role] or 'No Force Disposition'}")
         layouts = book.layouts_for(fd["attacker"], fd["defender"]) if all(fd.values()) else []
         self.footer.setText("Warhammer 40,000 11th edition  ·  "
                             + (f"{fd['attacker']} vs {fd['defender']}  ·  " if all(fd.values()) else "")

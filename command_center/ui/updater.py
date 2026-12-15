@@ -20,9 +20,8 @@ WIDTH, HEIGHT = 560, 225
 
 
 def edition_dir() -> Path:
-    """Where the app's data lives: next to the CSVs it reads, or where fetch writes by default."""
-    raw = config.find_data_dir()
-    return raw.parent if raw else config.DATA_ROOT / config.EDITION
+    """Where the app's missions and layouts live."""
+    return config.EDITION_DIR
 
 
 class _Thread(QThread):
@@ -37,7 +36,7 @@ class _Thread(QThread):
 class UpdateWindow(QDialog):
     """Runs the update on a thread; closes itself when it is over. To show with exec()."""
 
-    headline = "Checking Wahapedia for new data (done once a day)"
+    headline = "Checking for new missions and layouts (done once a day)"
     failed = "The data could not be checked: starting with the data on disk."
     message = Signal(str)                   # from the worker thread: delivered on the window's
 
@@ -114,6 +113,11 @@ class UpdateWindow(QDialog):
 def refresh_data(target: Path | None = None, max_age_hours: float = fetch.MAX_AGE_HOURS) -> bool | None:
     """Fetch the data again if its last check is more than `max_age_hours` old, in a window of its own. Returns whether the data changed; None when nothing was due, or
     when the update failed."""
+    if target is None:
+        try:
+            fetch.tidy()                    # an earlier version's data: moved here, without what isn't used
+        except OSError:                     # a file in use, no permission: left as it is, tried again next time
+            pass
     target = target or edition_dir()
     if not fetch.is_stale(target, max_age_hours):
         return None

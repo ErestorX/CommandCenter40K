@@ -1,4 +1,2 @@
-"""Wahapedia data: download (fetch), datasheets -> units (wahapedia), rules text (rules)."""
-from command_center.data.wahapedia import Wahapedia, read_table
-
-__all__ = ["Wahapedia", "read_table"]
+"""Missions and layouts: download (fetch), the mission deck (missions), the layouts (layouts), and the book the
+app reads them from (missionbook). Army data is UWUr's."""

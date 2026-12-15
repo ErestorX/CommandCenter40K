@@ -1,797 +1,1009 @@
 {
- "TestMarines.txt|attacker|Captain": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "TestMarines.txt|attacker|Librarian": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "TestMarines.txt|attacker|Intercessor Squad": {
+ "TestMarines.json|attacker|Librarian + Intercessor Squad": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged",
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "rr_hit_1"
+    "flags": [
+     "attacker.remained_stationary"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged"
+     "shooting"
     ]
    },
    {
-    "mods": [
-     "ignores_cover"
+    "flags": [
+     "attacker.on_objective"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "range=12\""
+    "flags": [
+     "attacker.charged"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged"
+     "fight"
     ]
    },
    {
-    "mods": [
-     "rr_hit_1",
-     "ignores_cover",
-     "range=12\""
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
     ],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged"
-    ]
-   }
-  ],
-  "weapons": {
-   "Intercessor Squad|Bolt Pistol": false,
-   "Intercessor Squad|Grenade Launcher - Krak": true,
-   "Intercessor Squad|Grenade Launcher - Frag": false,
-   "Librarian|Bolt Pistol": false,
-   "Intercessor Squad|Bolt Rifle - Saturation": true,
-   "Intercessor Squad|Bolt Rifle - Focused Fire": false
-  }
- },
- "TestMarines.txt|attacker|Company Heroes": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "rr_hit_1",
-     "ignores_cover",
-     "range=12\""
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "ignores_cover"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "wound+1"
-    ],
-    "phases": [
-     "melee"
-    ]
-   }
-  ],
-  "weapons": {
-   "Company Heroes|Master-crafted Bolt Pistol": false,
-   "Captain|Heavy Bolt Pistol": false
-  }
- },
- "TestMarines.txt|attacker|Incursor Squad": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   }
-  ],
-  "weapons": {
-   "Incursor Squad|Bolt Pistol": false
-  }
- },
- "TestMarines.txt|attacker|Redemptor Dreadnought": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "ignores_cover",
-     "range=12\"",
-     "rr_hit_1"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "ignores_cover",
-     "range=12\""
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "wound+1"
-    ],
-    "phases": [
-     "melee"
+     "shooting",
+     "fight"
     ]
    }
   ],
   "weapons": {}
  },
- "DemOrks.txt|defender|Beastboss": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Big Mek with Shokk Attack Gun": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Warboss in Mega Armour": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Beast Snagga Boyz": {
+ "TestMarines.json|attacker|Captain + Company Heroes": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Meganobz": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [
-     "ap=-1"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "ap=-1",
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover",
-     "ap=-1"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "ap=-1"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Stormboyz": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Tankbustas": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Deffkoptas": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|defender|Trukk": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+",
-     "cover"
-    ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "inv=5+"
-    ],
-    "phases": []
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Beastboss": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Big Mek with Shokk Attack Gun": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Warboss in Mega Armour": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Beast Snagga Boyz": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged",
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "sustained=1"
+    "flags": [
+     "attacker.remained_stationary"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting"
     ]
    },
    {
-    "mods": [
-     "lethal"
+    "flags": [
+     "attacker.on_objective"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "lethal",
-     "sustained=1"
+    "flags": [
+     "attacker.charged"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "fight"
     ]
    },
    {
-    "mods": [
-     "sustained=1",
-     "blast=1"
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
     ],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "rapid_fire=1"
-    ],
-    "phases": [
-     "ranged"
+     "shooting",
+     "fight"
     ]
    }
   ],
   "weapons": {}
  },
- "DemOrks.txt|attacker|Meganobz": {
+ "TestMarines.json|attacker|Incursor Squad": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [
-     "blast=1"
-    ],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [],
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting"
     ]
    },
    {
-    "mods": [
-     "blast=1",
-     "sustained=1"
+    "flags": [
+     "attacker.on_objective"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "sustained=1"
+    "flags": [
+     "attacker.charged"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
     ]
    }
   ],
   "weapons": {}
  },
- "DemOrks.txt|attacker|Stormboyz": {
+ "TestMarines.json|attacker|Redemptor Dreadnought": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "ranged",
-     "melee"
+     "shooting",
+     "fight"
     ]
    },
    {
-    "mods": [
-     "sustained=1"
+    "flags": [
+     "attacker.remained_stationary"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting"
     ]
    },
    {
-    "mods": [
-     "sustained=1",
-     "lethal"
+    "flags": [
+     "attacker.on_objective"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": [
-     "melee"
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
     ]
    }
   ],
   "weapons": {}
  },
- "DemOrks.txt|attacker|Tankbustas": {
+ "DemOrks.json|defender|Beastboss + Beast Snagga Boyz": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "ignores_cover"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "ignores_cover",
-     "sustained=1",
-     "lethal",
-     "ap=+1",
-     "rapid_fire=1"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "sustained=1"
-    ],
-    "phases": [
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "sustained=1",
-     "lethal"
-    ],
-    "phases": [
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "sustained=1",
-     "blast=1"
-    ],
-    "phases": [
-     "melee"
-    ]
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Deffkoptas": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "hit+1"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   },
-   {
-    "mods": [
-     "hit+1",
-     "rapid_fire=1"
-    ],
-    "phases": [
-     "ranged"
-    ]
-   }
-  ],
-  "weapons": {}
- },
- "DemOrks.txt|attacker|Trukk": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
-    "phases": [
-     "ranged",
-     "melee"
-    ]
-   },
-   {
-    "mods": [
-     "sustained=1"
-    ],
-    "phases": [
-     "melee"
-    ]
-   }
-  ],
-  "weapons": {}
- },
- "TestMarines.txt|defender|Captain": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "TestMarines.txt|defender|Librarian": {
-  "included": false,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [],
-  "weapons": {}
- },
- "TestMarines.txt|defender|Intercessor Squad": {
-  "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
-  "tests": [
-   {
-    "mods": [],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "cover",
-     "ap=-1"
+    "flags": [
+     "target.in_cover"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "cover"
+    "flags": [
+     "target.on_objective"
     ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "ap=-1"
-    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    }
   ],
   "weapons": {}
  },
- "TestMarines.txt|defender|Company Heroes": {
+ "DemOrks.json|defender|Warboss In Mega Armour + Meganobz": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [
-     "wound-1"
-    ],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "wound-1",
-     "cover"
+    "flags": [
+     "target.in_cover"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "wound-1",
-     "cover",
-     "ap=-1"
+    "flags": [
+     "target.on_objective"
     ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "wound-1",
-     "ap=-1"
-    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    }
   ],
   "weapons": {}
  },
- "TestMarines.txt|defender|Incursor Squad": {
+ "DemOrks.json|defender|Stormboyz": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "ap=-1"
+    "flags": [
+     "target.in_cover"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "ap=-1",
-     "cover"
+    "flags": [
+     "target.on_objective"
     ],
-    "phases": []
-   },
-   {
-    "mods": [
-     "cover"
-    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    }
   ],
   "weapons": {}
  },
- "TestMarines.txt|defender|Redemptor Dreadnought": {
+ "DemOrks.json|defender|Big Mek With Shokk Attack Gun + Tankbustas": {
   "included": true,
-  "leader": "(list default)",
-  "support": "(list default)",
   "tests": [
    {
-    "mods": [
-     "cover",
-     "wound-1_stronger"
-    ],
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "cover",
-     "wound-1_stronger",
-     "ap=-1"
+    "flags": [
+     "target.in_cover"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "wound-1_stronger",
-     "ap=-1"
+    "flags": [
+     "target.on_objective"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|defender|Deffkoptas": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    },
    {
-    "mods": [
-     "wound-1_stronger"
+    "flags": [
+     "target.in_cover"
     ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|defender|Trukk": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.in_cover"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Beastboss + Beast Snagga Boyz": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Warboss In Mega Armour + Meganobz": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Stormboyz": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Big Mek With Shokk Attack Gun + Tankbustas": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Deffkoptas": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "DemOrks.json|attacker|Trukk": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.remained_stationary"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   },
+   {
+    "flags": [
+     "attacker.charged"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "fight"
+    ]
+   },
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [
+     "Command Re-Roll"
+    ],
+    "choices": {},
+    "distance": null,
+    "phases": [
+     "shooting",
+     "fight"
+    ]
+   }
+  ],
+  "weapons": {}
+ },
+ "TestMarines.json|defender|Librarian + Intercessor Squad": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.in_cover"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "TestMarines.json|defender|Captain + Company Heroes": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.in_cover"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "TestMarines.json|defender|Incursor Squad": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.in_cover"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   }
+  ],
+  "weapons": {}
+ },
+ "TestMarines.json|defender|Redemptor Dreadnought": {
+  "included": true,
+  "tests": [
+   {
+    "flags": [],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.in_cover"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
+    "phases": []
+   },
+   {
+    "flags": [
+     "target.on_objective"
+    ],
+    "rules": [],
+    "stratagems": [],
+    "choices": {},
+    "distance": null,
     "phases": []
    }
   ],

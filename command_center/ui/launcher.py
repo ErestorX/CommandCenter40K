@@ -1,8 +1,9 @@
 """First window: choose the attacker and defender army lists, then a tool. Tools that need no army
 list have their buttons apart, on the left of the others.
 
-A list can be added from here: "Add..." takes the text copied from NewRecruit (the dialog says how to
-export it), saves it in the lists folder under a new name, and selects it.
+A list can be added from here: "Add..." takes a list's NewRecruit share link (the dialog says how to get
+it), fetches the list, saves it in the lists folder under a new name, and selects it. "Update" fetches the
+selected list again from its link, after it was changed in NewRecruit.
 
 The demonstration lists the app comes with are listed last, a little apart, with a [DEMO] tag. "Delete..."
 removes one of the user's own lists (never a demonstration list, nor a file picked from elsewhere): its
@@ -14,17 +15,17 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QFile, QSize, Qt
-from PySide6.QtGui import QColor, QFontDatabase, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication
 from PySide6.QtWidgets import (QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
-                               QMessageBox, QPlainTextEdit, QPushButton, QVBoxLayout, QWidget)
+                               QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
 from command_center.config import ATTRIBUTION_SHORT as ATTRIBUTION, LISTS_DIR, PROJECT_ROOT
-from command_center.lists import ArmyList, parse_list
-from command_center.lists.library import can_delete, delete_list, is_demo, name_problem, save_list, text_problem
+from command_center.lists.library import can_delete, delete_list, is_demo, name_problem
+from command_center.lists.store import SUFFIX, SavedList, add_from_link, link_problem, load_list, refetch
 from command_center.ui.registry import Selection, Tool, tools
-from command_center.ui.screen import screen_height
 from command_center.ui.theme import C
 from command_center.ui.widgets import Panel, button, label, rule
+from command_center.ui.worker import Task
 
 if TYPE_CHECKING:
     from command_center.ui.app import App
@@ -44,7 +45,7 @@ class ListPicker(Panel):
         super().__init__()
         self.launcher, self.app, self.role = launcher, app, role
         self.paths: list[Path] = []
-        self.army: ArmyList | None = None
+        self.army: SavedList | None = None
 
         col = QVBoxLayout(self)
         col.setContentsMargins(12, 12, 12, 12)
@@ -61,6 +62,11 @@ class ListPicker(Panel):
         for text, command in (("Browse...", self.browse), ("Refresh", self.refresh), ("Add...", self.add)):
             btns.addWidget(button(text, command))
         btns.addStretch(1)
+        self.update_btn = button("Update", self.update_list,
+                                 tip="Fetch the selected list again from its NewRecruit link (after it was changed there)")
+        self.update_btn.setEnabled(False)
+        btns.addWidget(self.update_btn)
+        self.updating: Task | None = None
         self.delete_btn = button("Delete...", self.delete, tip="Delete the selected list, and what was saved for it")
         self.delete_btn.setEnabled(False)
         btns.addWidget(self.delete_btn)
@@ -103,7 +109,7 @@ class ListPicker(Panel):
 
     def refresh(self):
         keep = self.selected_path
-        found = sorted(LISTS_DIR.glob("*.txt")) if LISTS_DIR.exists() else []
+        found = sorted(LISTS_DIR.glob(f"*{SUFFIX}")) if LISTS_DIR.exists() else []
         self.paths = found + [p for p in self.paths if p not in found]
         self._fill()
         if keep in self.paths:
@@ -129,12 +135,12 @@ class ListPicker(Panel):
     def browse(self):
         f, _ = QFileDialog.getOpenFileName(self, f"Choose the {self.role} list",
                                            str(LISTS_DIR if LISTS_DIR.exists() else PROJECT_ROOT),
-                                           "NewRecruit text export (*.txt);;All files (*)")
+                                           f"Army list (*{SUFFIX});;All files (*)")
         if f:
             self.select(Path(f))
 
     def add(self):
-        """Paste a list's text, name it: it is saved with the others and selected here."""
+        """Paste a list's link, name it: it is fetched, saved with the others and selected here."""
         AddListDialog(self, self.app, self.role, self._added).open()
 
     def delete(self, ask: bool = True):
@@ -159,6 +165,46 @@ class ListPicker(Panel):
         for picker in (self.launcher.att, self.launcher.dfn):   # gone from both sides, selected or not
             picker.forget(path)
 
+    def can_update(self) -> bool:
+        """The selected list is one of the user's own, made from a NewRecruit link, and isn't being updated."""
+        p, a = self.selected_path, self.army
+        return bool(a and a.source and p and can_delete(p, LISTS_DIR) and self.updating is None)
+
+    def update_list(self, ask: bool = True):
+        """Fetch the selected list again from its NewRecruit link (on a worker thread), over its file. Asked
+        first: what was saved for its units follows their names, and a unit renamed or gone loses it."""
+        if not self.can_update():
+            return
+        army = self.army
+        if ask and QMessageBox.question(
+                self, "Command Center 40K",
+                f'Update the list "{army.name}" from NewRecruit?\n\nIts file is replaced by the list as it is there '
+                "now. Tests, army plans and games follow its units by name: a unit renamed or removed loses "
+                "them.") != QMessageBox.Yes:
+            return
+        ctx = self.app.ctx
+
+        def work():   # another thread: the list is fetched from NewRecruit
+            with ctx.sim_lock:
+                return refetch(ctx.sim_engine, army).path
+        self.preview.setText("Fetching the list from NewRecruit…")
+        self.update_btn.setEnabled(False)
+        self.updating = Task(work)
+        self.updating.done.connect(self._updated)
+        self.updating.begin()
+
+    def _updated(self, path, error):
+        self.updating = None
+        if error is not None:
+            reason = ("NewRecruit could not be reached: check the connection." if isinstance(error, OSError)
+                      else str(error))
+            self._on_select()
+            self.preview.setText(f"The list could not be updated. {reason}\n\n" + self.preview.text())
+            return
+        for picker in (self.launcher.att, self.launcher.dfn):   # both sides read it again, if they show it
+            if picker.selected_path == path:
+                picker._on_select()
+
     def forget(self, path: Path):
         """A list is gone: it is no longer listed here, nor selected."""
         keep = self.selected_path
@@ -175,13 +221,15 @@ class ListPicker(Panel):
         p = self.selected_path
         self.army = None
         self.delete_btn.setEnabled(p is not None and can_delete(p, LISTS_DIR))
+        self.update_btn.setEnabled(False)
         if p:
             try:
-                self.army = parse_list(p, self.app.ctx.wd)
-            except Exception as e:  # noqa: BLE001 - show any parse problem to the user
+                self.army = load_list(p)
+            except Exception as e:  # noqa: BLE001 - show any problem to the user
                 self.preview.setText(f"Could not read {p.name}:\n{e}")
                 self.launcher.update_buttons()
                 return
+        self.update_btn.setEnabled(self.can_update())
         self._show_preview()
         self.launcher.update_buttons()
 
@@ -190,37 +238,42 @@ class ListPicker(Panel):
         if not a:
             self.preview.setText("No list selected")
             return
-        lines = [f"{a.faction}  ·  {a.points} pts  ·  {len(a.units)} units"]
-        if a.detachment:
-            lines.append(f"Detachment: {a.detachment}")
-        if not a.faction_id:
-            lines.append("⚠ Faction not recognised, units matched across all factions")
-        if a.unmatched_units:
-            lines.append("⚠ No datasheet for: " + ", ".join(a.unmatched_units))
-        if a.unknown_gear:
-            lines.append("⚠ Not found on the datasheet: " + ", ".join(a.unknown_gear))
+        engine = self.app.ctx.engine
+        try:
+            faction = engine.faction(a.spec.view).name
+            report = engine.validate(a.spec)
+        except ValueError as e:
+            self.preview.setText(f"{a.title}\n⚠ {e}")
+            return
+        lines = [f"{faction}  ·  {report.points} pts  ·  {len(a.units)} units"]
+        if a.spec.detachments:
+            lines.append("Detachments: " + ", ".join(a.spec.detachments))
+        if a.force_disposition:
+            lines.append(f"Force Disposition: {a.force_disposition}")
+        for w in dict.fromkeys(a.spec.warnings + report.warnings):
+            lines.append(f"⚠ {w}")
         self.preview.setText("\n".join(lines))
 
 
-HOW_TO_EXPORT = (
+HOW_TO_SHARE = (
     "In the NewRecruit app, when the list is finished:",
-    "1.  Click Export, then Text export",
-    "2.  Export Format: NR",
-    "3.  Tick all the Content options",
-    "4.  Copy to clipboard, then paste it below",
+    "1.  Open the list's menu, then Share",
+    "2.  Copy the link (https://www.newrecruit.eu/app/list/...)",
+    "3.  Paste it below, and give the list a name",
 )
 
 
 class AddListDialog(QDialog):
-    """Paste an army list's text and give it a new name: it is saved next to the other lists.
-    on_saved(path) is called once it is. To show with open(): the launcher waits for it."""
+    """Paste an army list's NewRecruit link and give it a new name: the list is fetched (on a worker thread)
+    and saved next to the other lists. on_saved(path) is called once it is. To show with open(): the
+    launcher waits for it."""
 
     def __init__(self, parent: QWidget, app: "App", role: str, on_saved):
         super().__init__(parent)
         self.app, self.on_saved = app, on_saved
+        self.task: Task | None = None
         self.setWindowTitle("Command Center 40K — add an army list")
         self.setMinimumWidth(560)
-        screen_height(self, 720, app)
         outer = QVBoxLayout(self)
         outer.setContentsMargins(8, 8, 8, 8)
         body = Panel()
@@ -231,21 +284,25 @@ class AddListDialog(QDialog):
         col.addWidget(label(f"Add an army list ({role})", "h2"))
         col.addSpacing(8)
 
-        how = Panel("cell")                                     # how to get the right text
+        how = Panel("cell")                                     # how to get the link
         lines = QVBoxLayout(how)
         lines.setContentsMargins(12, 8, 12, 8)
         lines.setSpacing(2)
-        for i, line in enumerate(HOW_TO_EXPORT):
+        for i, line in enumerate(HOW_TO_SHARE):
             lines.addWidget(label(line, None if i else "muted"))
         col.addWidget(how)
         col.addSpacing(10)
 
-        self.text = QPlainTextEdit()
-        self.text.setLineWrapMode(QPlainTextEdit.NoWrap)
-        self.text.setFont(QFontDatabase.systemFont(QFontDatabase.FixedFont))      # a list's text, as it was typed
-        col.addWidget(self.text, 1)
-        col.addSpacing(10)
-
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(label("NewRecruit link"))
+        self.link = QLineEdit()
+        self.link.setPlaceholderText("https://www.newrecruit.eu/app/list/...")
+        self.link.returnPressed.connect(self.save)
+        row.addWidget(self.link, 1)
+        row.addWidget(self._plain(button("Paste", self.paste)))
+        col.addLayout(row)
+        col.addSpacing(8)
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(label("Name of the list (a new one)"))
@@ -261,38 +318,54 @@ class AddListDialog(QDialog):
         col.addSpacing(8)
         btns = QHBoxLayout()
         btns.setSpacing(8)
-        btns.addWidget(self._plain(button("Paste", self.paste)))
         btns.addStretch(1)
         btns.addWidget(self._plain(button("Cancel", self.reject)))
-        btns.addWidget(self._plain(button("Save", self.save, "accent")))
+        self.save_btn = self._plain(button("Save", self.save, "accent"))
+        btns.addWidget(self.save_btn)
         col.addLayout(btns)
-        self.text.setFocus()
+        self.link.setFocus()
 
     @staticmethod
     def _plain(b: QPushButton) -> QPushButton:
-        """Return in the name's field saves; nowhere else does it press a button."""
+        """Return in a field saves; nowhere else does it press a button."""
         b.setAutoDefault(False)
         return b
 
     def paste(self):
-        """Replace the text with the clipboard's."""
-        clip = QGuiApplication.clipboard().text()
+        """Put the clipboard's text in the link's field."""
+        clip = QGuiApplication.clipboard().text().strip()
         if not clip:                                            # nothing on the clipboard, or not text
             self.problem.setText("There is no text on the clipboard.")
             return
-        self.text.setPlainText(clip)
+        self.link.setText(clip)
         self.problem.setText("")
 
     def save(self):
-        text, name = self.text.toPlainText(), self.name.text()
-        problem = text_problem(text, self.app.ctx.wd) or name_problem(name, LISTS_DIR)
+        if self.task is not None:                               # already fetching
+            return
+        link, name = self.link.text().strip(), self.name.text()
+        problem = link_problem(link) or name_problem(name, LISTS_DIR)
         if problem:
             self.problem.setText(problem)
             return
-        try:
-            path = save_list(text, name, LISTS_DIR)
-        except (OSError, ValueError) as e:
-            self.problem.setText(f"The list could not be saved: {e}")
+        ctx = self.app.ctx
+
+        def work():   # another thread: the list is fetched from NewRecruit
+            with ctx.sim_lock:
+                return add_from_link(ctx.sim_engine, link, name, LISTS_DIR).path
+        self.problem.setText("Fetching the list from NewRecruit…")
+        self.save_btn.setEnabled(False)
+        self.task = Task(work)
+        self.task.done.connect(self._fetched)
+        self.task.begin()
+
+    def _fetched(self, path, error):
+        self.task = None
+        self.save_btn.setEnabled(True)
+        if error is not None:
+            reason = ("NewRecruit could not be reached: check the connection." if isinstance(error, OSError)
+                      else str(error))
+            self.problem.setText(f"The list could not be added. {reason}")
             return
         self.accept()
         self.on_saved(path)
@@ -309,7 +382,7 @@ class Launcher(QWidget):
         grid.setContentsMargins(18, 18, 18, 18)
         grid.setSpacing(0)
         grid.addWidget(label("Command Center 40K — choose the armies", "h1"), 0, 0, 1, 3)
-        sub = label(f"Wahapedia: {app.ctx.wd.last_update or 'unknown'}   ·   lists folder: {LISTS_DIR}", "muted")
+        sub = label(f"Rules: UWUr   ·   lists folder: {LISTS_DIR}", "muted")
         sub.setContentsMargins(0, 2, 0, 12)
         grid.addWidget(sub, 1, 0, 1, 3)
         self.att = ListPicker(self, app, "attacker")

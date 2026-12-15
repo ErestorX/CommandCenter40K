@@ -1,4 +1,4 @@
-"""The Armies Auspex tool: pick one unit (plus Leader/Support) per side and see the simulated results."""
+"""The Armies Auspex tool: pick one unit per side and see what UWUr makes of one attacking the other."""
 from __future__ import annotations
 
 import time
@@ -6,9 +6,9 @@ from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from uwur.api import Conditions
 
-from command_center.core import Modifiers, simulate
-from command_center.lists import target_for
+from command_center.ui.options import rule_index
 from command_center.ui.registry import Selection, register_tool
 from command_center.ui.tools.auspex.army_panel import ArmyPanel
 from command_center.ui.tools.auspex.results_panel import ResultsPanel
@@ -18,7 +18,7 @@ from command_center.ui.worker import Task
 if TYPE_CHECKING:
     from command_center.ui.app import App
 
-DELAY = 150         # ms after the last change before the simulation runs: one run for a burst of changes
+DELAY = 150         # ms after the last change before the duel runs: one run for a burst of changes
 
 
 class AuspexWindow(ToolWindow):
@@ -29,7 +29,7 @@ class AuspexWindow(ToolWindow):
     def __init__(self, app: "App", selection: Selection):
         super().__init__(app, selection)
         self.phase = "shooting"
-        self._gen = 0                       # the latest simulation asked for: older ones' results are dropped
+        self._gen = 0                       # the latest duel asked for: older ones' results are dropped
         self._ready = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -60,6 +60,7 @@ class AuspexWindow(ToolWindow):
         self._ready = True
         self.left.on_unit()
         self.right.on_unit()
+        self.unit_changed()
 
     def swap(self):
         self.states = [self.right.state(), self.left.state()]
@@ -69,12 +70,48 @@ class AuspexWindow(ToolWindow):
     def set_phase(self, phase: str):
         self.phase = phase
         self.results.phase_buttons[phase].setChecked(True)
-        self.left.refresh_weapons()
+        self.unit_changed()
+
+    def unit_changed(self):
+        """A side's unit, the phase or a supporting unit changed: what the matchup offers (with what the
+        ticked supporting units lend), and the attacker's weapons."""
+        if not self._ready or self.left.index is None or self.right.index is None:
+            return
+        engine = self.ctx.engine
+        helpers = []
+        for panel in (self.left, self.right):
+            offers = panel.support_offers(self.phase)
+            panel.options.set_support(offers)
+            helpers += [panel.army.side(o.unit) for _, o in offers]
+        try:
+            opts = engine.options(self.left.side(False), self.right.side(False), self.phase)
+        except ValueError:
+            opts = None
+        if opts is not None:
+            rules = rule_index(engine, [self.left.side(False), self.right.side(False), *helpers])    # the options' texts
+            self.left.set_options(opts, rules)
+            self.right.set_options(opts, rules)
+        self.refresh_weapons()
         self.schedule()
 
+    def refresh_weapons(self):
+        side = self.left.side(False)
+        if not self._ready or side is None:
+            return
+        try:
+            choices = self.ctx.engine.weapons(side, self.phase, self.conditions().flags)
+        except ValueError:
+            choices = []
+        self.left.set_weapons(choices)
+
+    def conditions(self) -> Conditions:
+        return Conditions(phase=self.phase, distance=self.left.distance(),
+                          flags=sorted(self.left.flags() | self.right.flags()), allocation=self.right.allocation(),
+                          precision_target=self.right.precision_target())
+
     def schedule(self):
-        """Something the simulation depends on changed: run it again, shortly. A simulation still under
-        way is for what was there before: its result will be dropped."""
+        """Something the duel depends on changed: run it again, shortly. A duel still under way is for
+        what was there before: its result will be dropped."""
         if self._ready:
             self._gen += 1
             self._timer.start(DELAY)
@@ -82,30 +119,25 @@ class AuspexWindow(ToolWindow):
     def run(self):
         self._timer.stop()
         att, dfn = self.left, self.right
-        if not att.unit or not dfn.unit:
+        if att.index is None or dfn.index is None:
             return
-        a_name = " + ".join([att.unit.label] + [a.label for a in att.attached])
-        target = target_for(dfn.unit, dfn.attached)
-        dfn.apply_order(target)
-        title = f"{a_name}  →  {target.name}"
+        title = f"{att.name}  →  {dfn.name}"
         self._gen += 1
         gen, trials = self._gen, self.ctx.settings.trials
-        if not dfn.unit.datasheet:
-            self.results.empty(title, "The defending unit has no datasheet.")
-            return
-        loads = att.selected_loads()
-        if not loads:
+        weapons = att.selected_weapons()
+        if not weapons:
             self.results.empty(title, f"No {'melee' if self.phase == 'fight' else 'ranged'} weapons selected.")
             return
-        mods = Modifiers()
-        att.apply_mods(mods)
-        dfn.apply_mods(mods)
+        attacker, defender, cond = att.side(), dfn.side(), self.conditions()
         self.results.busy(title)
+        ctx = self.ctx
 
         def work():   # another thread: nothing of the window is touched in here
             t0 = time.perf_counter()
             try:
-                return gen, title, simulate(loads, target, mods, trials=trials), None, time.perf_counter() - t0
+                with ctx.sim_lock:
+                    r = ctx.sim_engine.duel(attacker, defender, cond, weapons=weapons, trials=trials)
+                return gen, title, r, None, time.perf_counter() - t0
             except Exception as e:  # noqa: BLE001 - shown in the results panel
                 return gen, title, None, e, 0.0
         task = Task(work)
@@ -113,16 +145,21 @@ class AuspexWindow(ToolWindow):
         task.begin()
 
     def _simulated(self, outcome, error):
+        if error:
+            return
         gen, title, result, failed, seconds = outcome
         if gen != self._gen:                # asked for again since: this one is out of date
             return
         if failed:
             self.results.empty(title, f"Error: {failed}")
+        elif not result.pools:
+            self.results.empty(title, "None of these weapons can attack this target (out of range, or not visible).")
         else:
             self.results.show_result(title, result, seconds)
+            self.right.show_result(result)
 
 
-@register_tool("auspex", "Armies Auspex", "One unit (with Leader/Support) against another: expected damage, "
-               "models slain and the full distribution.", order=10)
+@register_tool("auspex", "Armies Auspex", "One unit (with its Leader/Support) against another: expected damage, "
+               "models slain and the full distribution, with the rules UWUr applies.", order=10)
 def open_auspex(app: "App", selection: Selection) -> AuspexWindow:
     return AuspexWindow(app, selection)

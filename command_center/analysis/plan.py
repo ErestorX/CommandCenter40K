@@ -1,49 +1,106 @@
-"""Per-unit test plans for the sweep, saved to user_data/test_plans.json.
+"""Per-unit test plans for the Engagement Optimizer, saved to user_data/test_plans.json.
 
-A plan says whether a unit takes part, which Leader/Support it uses, which weapons fire, and its
-tests: packages of modifiers applied together (plus, for an attacker, the phases each is run in).
-Unticking a unit deletes its tests; ticking it again starts from a single "no modifiers" test.
+A plan says whether a unit takes part, which of its weapons fire, and its tests. A test is a selection
+among what UWUr offers the unit in its matchups (uwur.api.SituationOptions, shown by
+command_center.ui.options): the units of its list supporting it, board states, optional rules used, rule
+choices, stratagems; and for an attacker the distance to its target and the phases the test runs in. What a test selects that a phase doesn't offer is left out of the test in that
+phase.
+
+Unticking a unit deletes its tests; ticking it again starts from a single test with nothing selected.
+Tests saved before UWUr (packages of hand-picked modifiers) can't be read, and are dropped.
 """
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field, fields
+from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from command_center import config
-from command_center.analysis.variants import ATTACKER_VARIANTS, DEFENDER_VARIANTS, MELEE, PHASES, known
-from command_center.core.models import WeaponLoad
-from command_center.data.wahapedia import Wahapedia
-from command_center.lists import ArmyList, ListUnit, target_for, weapon_loads
+from command_center.rules_text import humanize, offers_flag
 
 ATTACKER, DEFENDER = "attacker", "defender"
-DEFAULT = "(list default)"      # Leader/Support choice meaning "whatever the list says"
-NONE = "None"
+SHOOTING, FIGHT = "shooting", "fight"
+PHASES = (SHOOTING, FIGHT)
+PHASE_LABEL = {SHOOTING: "Shooting", FIGHT: "Fight"}
+NOTHING = "Nothing selected"
 
 
 @dataclass
 class TestPackage:
-    mods: list[str] = field(default_factory=list)       # variant keys, applied together
-    phases: list[str] = field(default_factory=list)     # attacker: phases it runs in; defender: unused
+    flags: list[str] = field(default_factory=list)         # board states: "attacker.charged", "target.in_cover"
+    rules: list[str] = field(default_factory=list)         # optional rules used
+    stratagems: list[str] = field(default_factory=list)
+    choices: dict[str, str | list[str]] = field(default_factory=dict)     # rule -> option(s) chosen
+    distance: float | None = None                          # attacker: inches to the target (None: in range)
+    phases: list[str] = field(default_factory=list)        # attacker: phases it runs in; defender: unused
+    support: list[str] = field(default_factory=list)       # labels of the list's units lending it their rules
+
+    def key(self) -> tuple:
+        """What the test does, whatever the order it was ticked in (the phases aside)."""
+        return (tuple(sorted(self.flags)), tuple(sorted(self.rules)), tuple(sorted(self.stratagems)),
+                tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in self.choices.items())),
+                self.distance, tuple(sorted(self.support)))
 
     def same_as(self, other: "TestPackage") -> bool:
-        return set(self.mods) == set(other.mods) and set(self.phases) == set(other.phases)
+        return self.key() == other.key() and set(self.phases) == set(other.phases)
+
+    @property
+    def empty(self) -> bool:
+        return not any(self.key())
+
+    def label(self) -> str:
+        """"with Incursor Squad, Remained stationary, Command Re-Roll, Combat Doctrines: devastator,
+        at 12"" """
+        parts = [f"with {u}" for u in self.support]
+        parts += [humanize(f) for f in self.flags] + [humanize(r) if r == r.lower() else r for r in self.rules]
+        parts += self.stratagems
+        for rule, v in self.choices.items():
+            parts.append(f"{rule}: {', '.join(humanize(x) for x in (v if isinstance(v, list) else [v]))}")
+        if self.distance is not None:
+            parts.append(f'at {self.distance:g}"')
+        return ", ".join(parts) or NOTHING
+
+    def within(self, offered: set[str]) -> "TestPackage":
+        """The test without what `offered` (offered_keys of a phase) doesn't have."""
+        return replace(self, support=[u for u in self.support if f"support:{u}" in offered],
+                       flags=[f for f in self.flags if f"flag:{f}" in offered],
+                       rules=[r for r in self.rules if f"rule:{r}" in offered],
+                       stratagems=[s for s in self.stratagems if f"strat:{s}" in offered],
+                       choices={k: v for k, v in self.choices.items() if f"choice:{k}" in offered})
+
+    @classmethod
+    def from_dict(cls, d: dict) -> "TestPackage":
+        if "mods" in d:
+            raise ValueError("a test of modifiers, from before UWUr")
+        known = {f.name for f in fields(cls)}
+        return cls(**{k: v for k, v in d.items() if k in known})
+
+
+def offered_keys(opts, role: str, support=(), helpers=()) -> set[str]:
+    """What a side is offered in a matchup (uwur.api.SituationOptions), and the labels of the units that can
+    support it, as test keys: "flag:…", "rule:…", "strat:…", "choice:…", "support:…". helpers: the names of
+    the units supporting it in opts (the states only their rules test are its own: rules_text.offers_flag)."""
+    if opts is None:
+        return set()
+    return ({f"flag:{f}" for f, tested in opts.flags.items() if offers_flag(role, f, tested, helpers)}
+            | {f"support:{u}" for u in support}
+            | {f"rule:{r}" for r in opts.optional.get(role, [])}
+            | {f"strat:{s}" for s in opts.stratagems.get(role, [])}
+            | {f"choice:{c}" for c in opts.choices.get(role, {})})
 
 
 def baseline_package(role: str) -> TestPackage:
-    return TestPackage([], list(PHASES) if role == ATTACKER else [])
+    return TestPackage(phases=list(PHASES) if role == ATTACKER else [])
 
 
 @dataclass
 class UnitPlan:
     included: bool = False
-    leader: str = DEFAULT
-    support: str = DEFAULT
     tests: list[TestPackage] = field(default_factory=list)
-    weapons: dict[str, bool] = field(default_factory=dict)   # "source|weapon name" -> on/off override
+    weapons: dict[str, bool] = field(default_factory=dict)   # "phase|weapon|profile" -> fires (over the default)
 
     def set_included(self, on: bool, role: str) -> None:
-        """Ticking starts with a "no modifiers" test; unticking deletes every test."""
+        """Ticking starts with a test with nothing selected; unticking deletes every test."""
         self.included = on
         if not on:
             self.tests.clear()
@@ -59,10 +116,16 @@ class UnitPlan:
 
     @classmethod
     def from_dict(cls, d: dict) -> "UnitPlan":
-        known = {f.name for f in fields(cls)}
-        d = {k: v for k, v in d.items() if k in known}      # drops fields of older versions
-        d["tests"] = [TestPackage(**t) for t in d.get("tests", [])]
-        return cls(**d)
+        tests = []
+        for t in d.get("tests", []):
+            try:
+                pkg = TestPackage.from_dict(t)
+            except (TypeError, ValueError):
+                continue                     # a test this version can't read
+            if not any(pkg.same_as(x) for x in tests):      # what it had besides may no longer be read
+                tests.append(pkg)
+        weapons = {k: v for k, v in (d.get("weapons") or {}).items() if k.count("|") == 2}
+        return cls(bool(d.get("included")), tests, weapons)
 
 
 class PlanStore:
@@ -74,11 +137,12 @@ class PlanStore:
         self._load()
 
     @staticmethod
-    def key(army: ArmyList, role: str, unit: ListUnit) -> str:
-        return f"{army.path.name}|{role}|{unit.label}"
+    def key(army, role: str, label: str) -> str:
+        """army: a list of command_center.lists.store; label: one of army.labels."""
+        return f"{army.path.name}|{role}|{label}"
 
-    def get(self, army: ArmyList, role: str, unit: ListUnit) -> UnitPlan:
-        k = self.key(army, role, unit)
+    def get(self, army, role: str, label: str) -> UnitPlan:
+        k = self.key(army, role, label)
         if k not in self._plans:
             self._plans[k] = UnitPlan()
         return self._plans[k]
@@ -106,13 +170,8 @@ class PlanStore:
                 p = UnitPlan.from_dict(d)
             except (TypeError, AttributeError):
                 continue            # unreadable entry: ignore it
-            role = k.split("|")[1]
-            tests, p.tests = p.tests, []
-            for t in tests:                      # modifiers that no longer exist are dropped from their tests
-                t.mods = known(t.mods, ATTACKER_VARIANTS if role == ATTACKER else DEFENDER_VARIANTS)
-                p.add_test(t)
-            if p.included and not p.tests:       # saved by the one-scenario-at-a-time version
-                p.set_included(True, role)
+            if p.included and not p.tests:       # its tests were of a kind this version can't read
+                p.set_included(True, k.split("|")[1])
             self._plans[k] = p
 
     def save(self) -> None:
@@ -126,62 +185,24 @@ class PlanStore:
 # -----------------------------------------------------------------------------
 # plan -> engine inputs
 # -----------------------------------------------------------------------------
-def resolve_attached(army: ArmyList, unit: ListUnit, plan: UnitPlan, wd: Wahapedia) -> list[ListUnit]:
-    """Leader then Support character for this plan (list defaults unless overridden)."""
+def weapon_key(phase: str, weapon: str, profile: str) -> str:
+    return f"{phase}|{weapon}|{profile}"
+
+
+def weapon_on(plan: UnitPlan, phase: str, choice, profile: str) -> bool:
+    """Does this profile of a weapon (uwur WeaponChoice) fire in the phase? What UWUr fires by default (one
+    profile of several), unless the plan says otherwise."""
+    return plan.weapons.get(weapon_key(phase, choice.name, profile), profile == choice.default)
+
+
+def active_weapons(choices, plan: UnitPlan, phase: str) -> list[str]:
+    """The weapons that fire, as uwur.api's duel takes them ("Weapon:Profile"), one profile per weapon."""
     out = []
-    for kind, choice in (("leader", plan.leader), ("support", plan.support)):
-        support = kind == "support"
-        if choice == DEFAULT:
-            u = army.default_attached(unit, wd, support=support)
-        elif choice == NONE:
-            u = None
-        else:
-            u = next((o for o in army.attach_options(unit, wd, support) if o.label == choice), None)
-        if u:
-            out.append(u)
+    for w in choices:
+        prof = next((p for p in w.profiles if weapon_on(plan, phase, w, p)), None)
+        if prof:
+            out.append(w.arg(prof))
     return out
-
-
-def weapon_key(ld: WeaponLoad) -> str:
-    return f"{ld.source}|{ld.weapon.name}"
-
-
-def default_on(loads: list[WeaponLoad]) -> dict[str, bool]:
-    """Every weapon on, except alternative profiles of the same weapon (first profile only)."""
-    seen, out = set(), {}
-    for ld in loads:
-        group = (ld.source, ld.weapon.base_name, ld.weapon.melee)
-        out[weapon_key(ld)] = group not in seen
-        seen.add(group)
-    return out
-
-
-def all_loads(unit: ListUnit, attached: list[ListUnit]) -> list[WeaponLoad]:
-    loads = weapon_loads(unit)
-    for a in attached:
-        loads += weapon_loads(a)
-    return loads
-
-
-def active_loads(unit: ListUnit, attached: list[ListUnit], plan: UnitPlan, phase: str) -> list[WeaponLoad]:
-    """Weapons that fire in `phase` for this plan."""
-    loads = all_loads(unit, attached)
-    on = default_on(loads)
-    on.update({k: v for k, v in plan.weapons.items() if k in on})
-    want_melee = phase == MELEE
-    return [ld for ld in loads if ld.weapon.melee == want_melee and on[weapon_key(ld)]]
-
-
-def unit_points(unit: ListUnit, attached: list[ListUnit]) -> int:
-    return unit.points + sum(a.points for a in attached)
-
-
-def display_name(unit: ListUnit, attached: list[ListUnit]) -> str:
-    return " + ".join([unit.label] + [a.label for a in attached])
-
-
-def defender_target(unit: ListUnit, attached: list[ListUnit]):
-    return target_for(unit, attached)
 
 
 def test_count(role: str, plan: UnitPlan) -> int:
