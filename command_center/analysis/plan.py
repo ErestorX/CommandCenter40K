@@ -3,8 +3,7 @@
 A plan says whether a unit takes part, which of its weapons fire, and its tests. A test is a selection
 among what UWUr offers the unit in its matchups (uwur.api.SituationOptions, shown by
 command_center.ui.options): the units of its list supporting it, board states, optional rules used, rule
-choices, stratagems; extra effects (in UWUr's DSL); and for an attacker the distance to its target and the
-phases the test runs in. What a test selects that a phase doesn't offer is left out of the test in that
+choices, stratagems; and for an attacker the distance to its target and the phases the test runs in. What a test selects that a phase doesn't offer is left out of the test in that
 phase.
 
 Unticking a unit deletes its tests; ticking it again starts from a single test with nothing selected.
@@ -17,7 +16,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from command_center import config
-from command_center.rules_text import extra_label, humanize, offers_flag
+from command_center.rules_text import humanize, offers_flag
 
 ATTACKER, DEFENDER = "attacker", "defender"
 SHOOTING, FIGHT = "shooting", "fight"
@@ -35,13 +34,12 @@ class TestPackage:
     distance: float | None = None                          # attacker: inches to the target (None: in range)
     phases: list[str] = field(default_factory=list)        # attacker: phases it runs in; defender: unused
     support: list[str] = field(default_factory=list)       # labels of the list's units lending it their rules
-    extra: list[str] = field(default_factory=list)         # extra effects, in UWUr's DSL ("off: hit+1")
 
     def key(self) -> tuple:
         """What the test does, whatever the order it was ticked in (the phases aside)."""
         return (tuple(sorted(self.flags)), tuple(sorted(self.rules)), tuple(sorted(self.stratagems)),
                 tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in self.choices.items())),
-                self.distance, tuple(sorted(self.support)), tuple(sorted(self.extra)))
+                self.distance, tuple(sorted(self.support)))
 
     def same_as(self, other: "TestPackage") -> bool:
         return self.key() == other.key() and set(self.phases) == set(other.phases)
@@ -51,20 +49,19 @@ class TestPackage:
         return not any(self.key())
 
     def label(self) -> str:
-        """"with Incursor Squad, Remained stationary, Command Re-Roll, Combat Doctrines: devastator, +1 to hit,
+        """"with Incursor Squad, Remained stationary, Command Re-Roll, Combat Doctrines: devastator,
         at 12"" """
         parts = [f"with {u}" for u in self.support]
         parts += [humanize(f) for f in self.flags] + [humanize(r) if r == r.lower() else r for r in self.rules]
         parts += self.stratagems
         for rule, v in self.choices.items():
             parts.append(f"{rule}: {', '.join(humanize(x) for x in (v if isinstance(v, list) else [v]))}")
-        parts += [extra_label(e) for e in self.extra]
         if self.distance is not None:
             parts.append(f'at {self.distance:g}"')
         return ", ".join(parts) or NOTHING
 
     def within(self, offered: set[str]) -> "TestPackage":
-        """The test without what `offered` (offered_keys of a phase) doesn't have; its extra effects are its own."""
+        """The test without what `offered` (offered_keys of a phase) doesn't have."""
         return replace(self, support=[u for u in self.support if f"support:{u}" in offered],
                        flags=[f for f in self.flags if f"flag:{f}" in offered],
                        rules=[r for r in self.rules if f"rule:{r}" in offered],
@@ -122,9 +119,11 @@ class UnitPlan:
         tests = []
         for t in d.get("tests", []):
             try:
-                tests.append(TestPackage.from_dict(t))
+                pkg = TestPackage.from_dict(t)
             except (TypeError, ValueError):
                 continue                     # a test this version can't read
+            if not any(pkg.same_as(x) for x in tests):      # what it had besides may no longer be read
+                tests.append(pkg)
         weapons = {k: v for k, v in (d.get("weapons") or {}).items() if k.count("|") == 2}
         return cls(bool(d.get("included")), tests, weapons)
 

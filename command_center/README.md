@@ -207,9 +207,8 @@ the side's list that `engine.support_options` says can change this fight: ticked
 `Side.support` (no distance: within any aura range) and the options are asked again, with what
 they lend (UWUr names a lent rule "<rule> (<unit>)"); a board state only lent rules test goes
 with the side they support (`rules_text.offers_flag`: the attacker's Incursors scan the target).
-Below them, extra effects (`Side.extra_effects`, UWUr's DSL): ready-made ones per side
-(`rules_text.EXTRA_PRESETS`) and the user's own, checked first (`rules_text.extra_problem`: the
-DSL's parser takes any word for a roll or a characteristic). What is ticked
+Every effect comes from a rule or a stratagem of the lists: UWUr's ad-hoc effects
+(`Side.extra_effects`) are deliberately not offered. What is ticked
 is kept when the unit or the phase changes, and used for as long as it is offered. The distance
 to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
 weapons out of range and brings half-range rules in.
@@ -274,8 +273,8 @@ it again and make another from it. An attacker test also has a distance and says
 it runs in (Shooting, Fight or both); in each phase a test keeps only what that phase offers
 (*remained stationary* in the Fight phase is dropped), which can make two tests the same: they
 are then run once. A test can also have supporting units (by their label in the list; the
-options shown are then those with what they lend, `OptimizerWindow.unit_options(..., support)`)
-and extra effects; the sweep puts them in the duel's sides (`AttackerSpec.helpers`). Ticking a
+options shown are then those with what they lend, `OptimizerWindow.unit_options(..., support)`);
+the sweep puts them in the duel's sides (`AttackerSpec.helpers`). Ticking a
 unit gives it a test with nothing selected; unticking it deletes all its tests. Tests saved
 before UWUr (hand-picked modifiers) are dropped when read.
 

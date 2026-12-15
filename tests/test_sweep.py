@@ -45,9 +45,9 @@ class TestPackageTest(unittest.TestCase):
         self.assertEqual(t.label(), 'Remained stationary, Force Dome, Command Re-Roll, Combat Doctrines: Devastator, '
                                     'Voice of Command: Take aim, First rank, at 12"')
         self.assertEqual(TestPackage().label(), NOTHING)
-        t = TestPackage(["target.scanned"], support=["Incursor Squad"], extra=["off: hit+1", "off: S add 2"])
-        self.assertEqual(t.label(), "with Incursor Squad, Scanned, +1 to hit, off: S add 2")
-        self.assertFalse(t.same_as(TestPackage(["target.scanned"], support=["Incursor Squad"])))
+        t = TestPackage(["target.scanned"], support=["Incursor Squad"])
+        self.assertEqual(t.label(), "with Incursor Squad, Scanned")
+        self.assertFalse(t.same_as(TestPackage(["target.scanned"])))
 
     def test_what_a_phase_does_not_offer_is_left_out(self):
         t = TestPackage(["attacker.remained_stationary", "attacker.charged"], ["Force Dome"], ["Fire Overwatch"],
@@ -55,9 +55,8 @@ class TestPackageTest(unittest.TestCase):
         fight = t.within({"flag:attacker.charged", "rule:Force Dome", "choice:Combat Doctrines"})
         self.assertEqual((fight.flags, fight.rules, fight.stratagems), (["attacker.charged"], ["Force Dome"], []))
         self.assertEqual((fight.choices, fight.distance), ({"Combat Doctrines": "devastator"}, 12.0))
-        t = TestPackage(support=["Incursor Squad", "Gone"], extra=["off: hit+1"])
-        kept = t.within({"support:Incursor Squad"})
-        self.assertEqual((kept.support, kept.extra), (["Incursor Squad"], ["off: hit+1"]))    # extra effects: its own
+        kept = TestPackage(support=["Incursor Squad", "Gone"]).within({"support:Incursor Squad"})
+        self.assertEqual(kept.support, ["Incursor Squad"])
 
     def test_offered_keys(self):
         opts = SituationOptions(flags={"attacker.charged": [], "target.in_cover": []},
@@ -137,16 +136,14 @@ class RunSweepTest(unittest.TestCase):
         self.assertGreater(by[NOTHING].dmg_mean, 0)
         self.assertEqual(by['at 40"'].error, "")
 
-    def test_supporting_units_and_extra_effects_reach_the_duel(self):
-        scanned = TestPackage(["target.scanned"])
-        tests = [scanned, TestPackage(["target.scanned"], support=["Incursors"]), TestPackage(extra=["off: D add 1"])]
+    def test_supporting_units_reach_the_duel(self):
+        tests = [TestPackage(["target.scanned"]), TestPackage(["target.scanned"], support=["Incursors"])]
         a = attacker({SHOOTING: tests})
         a.helpers = {"Incursors": UnitSpec("Incursor Squad").to_dict()}
         recs = run_sweep(build_cases([a], [defender([NOTHING_SET])]), trials=4_000, workers=1, engine=ENGINE)
         self.assertFalse(any(r.error for r in recs), [r.error for r in recs])
         by = {r.att_test: r.dmg_mean for r in recs}
         self.assertGreater(by["with Incursors, Scanned"], by["Scanned"])     # its Auspexes: re-roll hit rolls of 1
-        self.assertGreater(by["+1 Damage"], by["Scanned"])
 
     def test_a_failed_test_is_reported(self):
         a = attacker({SHOOTING: [NOTHING_SET]})
@@ -217,6 +214,15 @@ class PlanStoreTest(unittest.TestCase):
             self.assertTrue(p.included)
             self.assertEqual([(t.empty, t.phases) for t in p.tests], [(True, [SHOOTING, FIGHT])])   # starts again
             self.assertEqual(p.weapons, {})                                    # nor its weapons
+
+    def test_a_test_read_as_another_is_dropped(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "plans.json"
+            key = PlanStore.key(self.army, ATTACKER, self.label)
+            tests = [{"flags": ["attacker.charged"]}, {"flags": ["attacker.charged"], "extra": ["off: hit+1"]}]
+            path.write_text(json.dumps({key: {"included": True, "tests": tests}}), encoding="utf-8")
+            p = PlanStore(path).get(self.army, ATTACKER, self.label)
+            self.assertEqual([t.flags for t in p.tests], [["attacker.charged"]])    # extra effects are no more
 
     def test_corrupt_file_is_ignored(self):
         with tempfile.TemporaryDirectory() as tmp:

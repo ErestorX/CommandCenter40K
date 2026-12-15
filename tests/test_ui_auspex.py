@@ -188,23 +188,6 @@ class AuspexTest(unittest.TestCase):
         left.options.set_ticked("support:Incursor Squad", False)        # its box was shown again
         self.assertEqual(left.side().support, [])
 
-    def test_extra_effects(self):
-        win, left, right = self.win, self.win.left, self.win.right
-        self.assertIn("extra:off: hit+1", left.options.offered)             # ready-made ones, per side
-        self.assertIn("extra:def: hit-1", right.options.offered)
-        left.options.set_ticked("extra:off: hit+1", True)
-        self.assertEqual(left.side().extra_effects, ["off: hit+1"])
-        self.assertIn("unknown roll", left.options.add_extra("off: hitt+1"))   # a misspelt one is refused
-        self.assertTrue(left.options.extra_note.isVisible() or not left.isVisible())
-        self.assertEqual(left.options.add_extra("off:  S add 2"), "")         # one written in UWUr's DSL
-        self.assertEqual(left.side().extra_effects, ["off: hit+1", "off: S add 2"])
-        self.assertTrue(self.again())
-        self.assertIn("Extra: off: S add 2", win.results.status.text())
-        win.swap()                                                           # it stays with its list
-        self.assertIn("off: S add 2", win.right.options.custom)
-        self.assertIn("extra:off: S add 2", win.right.options.ticked)
-        win.swap()
-
     def test_characters_order_and_the_precision_target(self):
         win = self.win
         win.swap()                                                # the Space Marines defend

@@ -2,7 +2,7 @@
 to it), and role-specific options: the weapons in firing order for the attacker, the wound allocation order
 for the defender (model by model, with each one's chance to survive), and for both what UWUr says matters in
 this matchup (the list's units that can support this one, board states, optional rules, rule choices,
-stratagems) and extra effects."""
+stratagems)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -37,7 +37,6 @@ class ArmyPanel(Panel):
         self.options = OptionsBox(role)
         self.options.ticked = set((state or {}).get("ticked", ()))
         self.options.chosen = dict((state or {}).get("chosen", {}))
-        self.options.custom = list((state or {}).get("custom", []))
         self.options.changed.connect(self._option_changed)
         self.weapon_order: list[str] = []            # weapon names, in firing order
         self.checked: dict[tuple[str, str], bool] = {}      # (weapon, profile) -> fires
@@ -122,10 +121,8 @@ class ArmyPanel(Panel):
         support = [self.army.labels.index(lab) for lab in o.support() if lab in self.army.labels]
         if not full:
             return self.army.side(self.index, support=support)
-        side = self.army.side(self.index, stratagems=o.stratagems(), selections=o.selections(),
+        return self.army.side(self.index, stratagems=o.stratagems(), selections=o.selections(),
                               activated=o.activated(), support=support)
-        side.extra_effects = o.extras()
-        return side
 
     def support_offers(self, phase: str) -> list:
         """The units of the list UWUr says can support this one in the phase: (label, uwur SupportOption)."""
@@ -149,8 +146,7 @@ class ArmyPanel(Panel):
         return self.army.labels[self.index] if self.index is not None else ""
 
     def state(self) -> dict:
-        return {"unit": self.index, "ticked": sorted(self.options.ticked), "chosen": dict(self.options.chosen),
-                "custom": list(self.options.custom)}
+        return {"unit": self.index, "ticked": sorted(self.options.ticked), "chosen": dict(self.options.chosen)}
 
     def on_unit(self):
         """The unit selected in the table becomes this side's unit."""

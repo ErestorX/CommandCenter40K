@@ -117,7 +117,7 @@ class OptimizerTest(unittest.TestCase):
         d = next(d for d in defs if d.name == right.army.labels[right.index])
         self.assertIn("In cover", [t.label() for t in d.tests[SHOOTING]])
 
-    def test_a_supporting_unit_and_an_extra_effect_in_a_test(self):
+    def test_a_supporting_unit_in_a_test(self):
         left = self.win.left
         left.units_tree.select(0)                                            # Librarian + Intercessor Squad
         left._on_select()
@@ -126,12 +126,11 @@ class OptimizerTest(unittest.TestCase):
         left.options.set_ticked("support:Incursor Squad", True)
         self.assertIn("flag:target.scanned", left.options.offered)          # what its rule needs: this side's
         left.options.set_ticked("flag:target.scanned", True)
-        left.options.set_ticked("extra:off: hit+1", True)
         left.phase_ticks[FIGHT].setChecked(False)
         left.add_test()
         test = left.plan(0).tests[-1]
-        self.assertEqual((test.support, test.flags, test.extra), (["Incursor Squad"], ["target.scanned"], ["off: hit+1"]))
-        self.assertEqual(test.label(), "with Incursor Squad, Scanned, +1 to hit")
+        self.assertEqual((test.support, test.flags), (["Incursor Squad"], ["target.scanned"]))
+        self.assertEqual(test.label(), "with Incursor Squad, Scanned")
         left._clear_draft()
         self.assertNotIn("flag:target.scanned", left.options.offered)
         left.load_test(len(left.plan(0).tests) - 1)

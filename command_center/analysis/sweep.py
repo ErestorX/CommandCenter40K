@@ -145,7 +145,6 @@ def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
             side.activated = list(test.rules)
             side.selections = {**side.selections, **test.choices}
             side.support = [Support(UnitSpec.from_dict(helpers[u])) for u in test.support if u in helpers]
-            side.extra_effects = list(test.extra)
         cond = Conditions(phase=case.phase, distance=case.att_test.distance,
                           flags=sorted(set(case.att_test.flags) | set(case.def_test.flags)))
         r = engine.duel(att, dfn, cond, weapons=case.weapons, trials=trials, seed=case.seed)

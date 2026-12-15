@@ -1,7 +1,7 @@
 """One side of the Engagement Optimizer: an army list with include toggles, the selected unit's details, and
 its tests: selections among what UWUr offers the unit in its matchups (the units of its list supporting it,
-board states, optional rules, rule choices, stratagems; extra effects; and for an attacker, the distance and
-the phases)."""
+board states, optional rules, rule choices, stratagems; and for an attacker, the distance and the
+phases)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -309,7 +309,7 @@ class UnitPlanPanel(Panel):
         o = self.options
         phases = [ph for ph, tick in self.phase_ticks.items() if tick.isChecked()]
         return TestPackage(o.flags(), o.activated(), o.stratagems(), o.selections(), self.distance(), phases,
-                           o.support(), o.extras())
+                           o.support())
 
     def _clear_draft(self):
         self.options.set_selected()
@@ -359,7 +359,7 @@ class UnitPlanPanel(Panel):
     def load_test(self, row: int):
         """Tick a saved test's selections again, to make another from it."""
         pkg = self.plan(self.index).tests[row]
-        self.options.set_selected(pkg.flags, pkg.rules, pkg.stratagems, pkg.choices, pkg.support, pkg.extra)
+        self.options.set_selected(pkg.flags, pkg.rules, pkg.stratagems, pkg.choices, pkg.support)
         self._show_options()                    # with what its supporting units lend
         if self._range_box is not None:
             self._range_box.setEditText(ArmyPanel.RANGE_ANY if pkg.distance is None else f'{pkg.distance:g}"')
