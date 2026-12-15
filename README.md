@@ -114,7 +114,8 @@ rather than just an average.
   *Engagement* means the units are engaged: infantry shoot only their Close-Quarters weapons,
   monsters and vehicles shoot everything at -1 to hit, Blast weapons can't fire. The fight phase
   is always at Engagement. Each model shoots either its pistols or its other guns: tick a weapon
-  to choose that type for the whole unit.
+  to choose that type for the whole unit. A Hunter weapon (melta rifle, thunder hammer...) is one
+  entry: it uses its Hunter profile against monsters and vehicles by itself.
   Hover an option to read its rule (a stratagem's cost and timing too). The numbers update as
   you tick.
 - Other units of the same list can help: each side lists the units whose auras and abilities
@@ -131,6 +132,11 @@ rather than just an average.
   weapon to see the rules applied to it.
 - The little eye icons open the army's rules, detachments and stratagems, or a unit's
   abilities, each saying whether the simulation applies it fully, in part or not.
+- **Split Units**, next to the army's eye: the units that can be split in two in the Declare
+  Battle Formations step, by a rule of their own (Combat Squads, Let Loose the Wolves...) or by a
+  transport of the list (a Venom splits one Kabalite Warriors unit). Tick the ones to split (or
+  pick the rule, when a unit has several); they become "Kabalite Warriors (1/2)" and "(2/2)",
+  their points shared by model count. Nothing is split unless you ask.
 
 ### Engagement Optimizer - every unit against every unit
 
@@ -143,9 +149,16 @@ and it plays every attacker test against every defender test.
 
 The results window then answers the practical questions:
 
-- **Army plan**: a first and a second target for each of your units, so that every enemy unit
-  is dealt with and nothing is wasted on overkill. A slider says whether you care more about
-  wounds or about points removed.
+- **Army plan**: two battle rounds, from your turn. In each of your turns every unit gets a
+  target to shoot and one to charge, and your stratagems go where they change the most, each
+  once per phase and within your CP. Your opponent answers with his own defensive stratagems
+  (Armour of Contempt...) where they hurt you most. Then his units, as your turn left them,
+  strike back, and round 2 starts from what is left. A charge counts for 70% and cover for 80%
+  (50% for monsters and vehicles): change them, and the CP you have, above the plan. A slider
+  says what a unit is worth: its points, or what it removes of the other army in this game.
+  The plan then shows, for each enemy unit, whether you deal with it (and only with stratagems,
+  or with a single unit that can), grouped by profile: the kinds of units your army struggles
+  with. For each of your units: what it brings to the plan, and what it could do on its own.
 - **Matrix**: your units down the side, theirs across the top, one glance for the good and the
   bad matchups. Click a cell for the detail.
 - **Best attackers into... / Best targets for...**: the rankings, as stems side by side, the best on the left.
@@ -155,7 +168,9 @@ The results window then answers the practical questions:
 ![The matrix](assets/screenshots/optimizer-matrix.png)
 
 Your tests are remembered for each list, and the army plan is saved too: the Field Holomap
-uses it to draw who is aiming at whom.
+uses it to draw who is aiming at whom. Units can be split here too (**Split Units**, as in the
+Auspex): the choice is remembered with the tests, each half gets tests of its own, and the
+Field Holomap splits the units the army plan was made with.
 
 ### Field Holomap - the table, before the game
 
@@ -165,7 +180,7 @@ battlefield layouts of that matchup with their deployment zones, terrain and obj
 ![Field Holomap](assets/screenshots/field-holomap.png)
 
 - Tick a unit in the roster to drop it on the boards, then drag it where you want it. Double
-  click turns it.
+  click turns it. The units are those of the Optimizer's army plan: split if it split them.
 - Select a unit and switch on what you want to see around it: how far it moves, advances and
   charges, its distance to each objective, its line of sight and weapon ranges, and the
   targets the Optimizer planned for it.
@@ -211,24 +226,30 @@ layouts of that matchup. Battlefield Dominance's is there when the Cogitator ope
 ### Faction Review - one faction, and what wins with it
 
 This one needs no list either. Pick a faction (and its sub-faction, for Space Marines' chapters
-or other books) and browse it in three tabs:
+or other books) and browse it in two tabs, with its meta analysis always in the right third:
 
-- **Rules & detachments**: the army rules, then each detachment with its rules, enhancements
-  and stratagems.
-- **Datasheets**: every unit of the faction, to filter by name or keyword, with its profiles,
-  weapons, abilities, composition, points and keywords.
+- **Rules & detachments**: the army rules, then each detachment (with its Detachment Points, the
+  most first) with its rules, enhancements and stratagems.
+- **Datasheets**: every unit of the faction by category (Epic Hero, Characters, Battleline,
+  Infantry, Beast, Swarm, Mounted, Monster, Vehicle, Dedicated Transport, Fortifications, then any
+  other), the cheapest
+  first, to filter by name or keyword, with its profiles, weapons, abilities, composition, points
+  and keywords.
 - **Meta analysis**: what tournament lists of the faction say. **Open Listhammer** opens the
   faction's results in your browser; open a player's list there (the icon on the line of their
   result), copy it, and paste it in **Add list** with the player's record (4-1, or 3-1-1 with a
   draw). The app reads the detachments, the Force Disposition and the units as you paste, and
   shows anything it didn't recognise. Thirty lists or more make a sample worth reading.
 
-The detachments, Force Dispositions and units are then ranked by **success**: the share of the
+The detachments and Force Dispositions are bar charts: how often each is picked, its win rate
+over it, and a dashed line at the faction's win rate (hover a bar for its numbers). Under the
+detachments, the five most played combinations of detachments worth 3 DP (a 3 DP detachment on
+its own counts as one). They are ordered, and the units ranked, by **success**: the share of the
 faction's wins earned by the lists that chose them. It is how many players chose it (whatever
 they scored) times how well it did against the faction's average: a choice everyone plays and
 that wins as often as the rest scores its popularity; a rare one that wins far more can still
 rank high. A win rate over few games is pulled towards the faction's average, so a single 5-0
-doesn't top the table, and a draw counts as half a win. Next to the tables, the two most
+doesn't top the table, and a draw counts as half a win. In their own tab, the two most
 successful **archetypes**: the lists grouped by detachment and units, each summed up as one list
 (its core units, its flex picks, its usual Force Disposition and its best result).
 

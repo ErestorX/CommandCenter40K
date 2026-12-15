@@ -5,11 +5,13 @@ import time
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QSizePolicy, QVBoxLayout, QWidget
 from uwur.api import Conditions
 
+from command_center.lists.split import Choices, split_list
 from command_center.ui.options import rule_index
 from command_center.ui.registry import Selection, register_tool
+from command_center.ui.split_dialog import SplitDialog
 from command_center.ui.tools.auspex.army_panel import ArmyPanel
 from command_center.ui.tools.auspex.results_panel import ResultsPanel
 from command_center.ui.toolwindow import ToolWindow
@@ -34,7 +36,8 @@ class AuspexWindow(ToolWindow):
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
         self._timer.timeout.connect(self.run)
-        self.armies = [selection.attacker, selection.defender]
+        self.armies = [selection.attacker, selection.defender]           # as saved
+        self.splits: list[Choices] = [{}, {}]                            # the units split, per side: none at first
         self.states: list[dict | None] = [None, None]
         self.box = QVBoxLayout(self)
         self.box.setContentsMargins(0, 0, 0, 0)
@@ -44,6 +47,7 @@ class AuspexWindow(ToolWindow):
     def build(self):
         if self.body is not None:
             self.box.removeWidget(self.body)
+            self.body.hide()                # not drawn under the new one until it is gone
             self.body.deleteLater()
         self._ready = False
         self.body = QWidget()
@@ -51,8 +55,8 @@ class AuspexWindow(ToolWindow):
         row.setContentsMargins(8, 8, 8, 8)
         row.setSpacing(8)
         self.results = ResultsPanel(self)
-        self.left = ArmyPanel(self, self.armies[0], "attacker", self.states[0])
-        self.right = ArmyPanel(self, self.armies[1], "defender", self.states[1])
+        self.left = ArmyPanel(self, self.shown(0), "attacker", self.states[0])
+        self.right = ArmyPanel(self, self.shown(1), "defender", self.states[1])
         for panel in (self.left, self.results, self.right):
             panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # thirds, whatever they hold
             row.addWidget(panel, 1)
@@ -63,9 +67,30 @@ class AuspexWindow(ToolWindow):
         self.right.on_unit()
         self.unit_changed()
 
+    def shown(self, k: int):
+        """Side k's list as the panels show it: with the units the user split."""
+        return split_list(self.ctx.engine, self.armies[k], self.splits[k])
+
     def swap(self):
         self.states = [self.right.state(), self.left.state()]
         self.armies.reverse()
+        self.splits.reverse()
+        self.build()
+
+    def split_units(self, panel: ArmyPanel, choices: Choices | None = None):
+        """Choose a side's units to split (the dialog, unless `choices` are given); its panel is made again,
+        its unit the first one (the units' places changed), its ticked options kept."""
+        k = 0 if panel is self.left else 1
+        if choices is None:
+            dialog = SplitDialog(self, self.ctx.engine, self.armies[k], self.splits[k])
+            if dialog.exec() != QDialog.Accepted:
+                return
+            choices = dialog.choices
+        if choices == self.splits[k]:
+            return
+        self.states = [self.left.state(), self.right.state()]
+        self.states[k]["unit"] = None
+        self.splits[k] = dict(choices)
         self.build()
 
     def set_phase(self, phase: str):

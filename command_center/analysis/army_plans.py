@@ -6,6 +6,7 @@ Other windows read it through the shared store (ctx.army_plans):
     plan = ctx.army_plans.get(attacker_list, defender_list)       # SavedPlan or None
     plan.targets_of("Kabalite Warriors")      # [1st target, 2nd target] of the unit's group
     plan.attackers_of("Mephiston")            # [(entry, "primary" | "secondary"), ...]
+    plan.splits_of("attacker")                # {unit index: rule}: the units split in the run it comes from
     unsubscribe = ctx.army_plans.subscribe(callback)   # callback(plan) whenever a plan changes
 
 Units are named as in the lists ("Kabalite Warriors", "Blood Angels Captain #1"); any unit of a
@@ -55,6 +56,7 @@ class SavedPlan:
     uncovered: list[str] = field(default_factory=list)      # defending groups nobody targets
     settings: dict = field(default_factory=dict)            # phase, attacker / defender modes, weight
     updated: str = ""
+    splits: dict = field(default_factory=dict)              # role -> {"index": rule}: the units split (Split Units)
 
     @property
     def key(self) -> str:
@@ -80,6 +82,11 @@ class SavedPlan:
                     out.append((e, rank))
         return out
 
+    def splits_of(self, role: str) -> dict[int, str]:
+        """The units of a side's list (as saved) the plan's run split: index -> rule."""
+        from command_center.lists.split import from_json
+        return from_json(self.splits.get(role))
+
     def to_dict(self) -> dict:
         return asdict(self)
 
@@ -90,7 +97,7 @@ class SavedPlan:
         entries = [PlanEntry(e["attacker"], e["units"], target(e.get("primary")), target(e.get("secondary")))
                    for e in d.get("entries", [])]
         return cls(d["attacker_list"], d["defender_list"], entries, d.get("uncovered", []),
-                   d.get("settings", {}), d.get("updated", ""))
+                   d.get("settings", {}), d.get("updated", ""), d.get("splits") or {})
 
 
 def pair_key(attacker_list: str | Path, defender_list: str | Path) -> str:

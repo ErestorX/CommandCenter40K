@@ -4,16 +4,24 @@ its own (UWUr's database loads once per process).
 
 Tests of the same attacker/defender/phase share a random seed ("common random numbers"),
 so differences between tests aren't drowned in dice noise.
+
+Besides the user's tests, each unit gets the variants the army plan (analysis/planner.py) weighs them
+with: a test's floor (its stratagems left out: no CP spent) and its twin without a board state that may
+not happen (attacker: not charged; defender: not in cover). They are "implicit" (TestRecord.att_kind /
+def_kind): the results' views leave them out.
 """
 from __future__ import annotations
 
+import json
 import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
-from command_center.analysis.plan import PHASE_LABEL, TestPackage
+from command_center.analysis.plan import ATTACKER, CHARGED, IN_COVER, PHASE_LABEL, TestPackage
+
+USER, FLOOR, TWIN = "", "floor", "twin"          # where a test comes from: the user's, or one of its variants
 
 
 @dataclass
@@ -51,6 +59,9 @@ class TestCase:
     seed: int
     att_helpers: dict[str, dict] = field(default_factory=dict)
     def_helpers: dict[str, dict] = field(default_factory=dict)
+    att_kind: str = USER
+    def_kind: str = USER
+    turn: str = "attacker"                     # Conditions.turn: every test is played in the attacker's turn
 
 
 @dataclass
@@ -78,9 +89,42 @@ class TestRecord:
     pts_removed: float         # defender points x expected share of models slain
     pts_per_100: float         # points removed per 100 attacker points
     error: str = ""
+    # for the army plan: which tests these are, and the whole distributions
+    att_key: str = ""          # test_key() of the tests
+    def_key: str = ""
+    att_strats: list[str] = field(default_factory=list)
+    def_strats: list[str] = field(default_factory=list)
+    att_flags: list[str] = field(default_factory=list)
+    def_flags: list[str] = field(default_factory=list)
+    att_kind: str = USER       # USER, FLOOR or TWIN
+    def_kind: str = USER
+    wounds_dist: list[float] = field(default_factory=list)     # P(k wounds lost), k = 0..wounds
+    kills_dist: list[float] = field(default_factory=list)      # P(k models slain), k = 0..models
+
+    @property
+    def implicit(self) -> bool:
+        """A variant the army plan needs, not one of the user's tests."""
+        return bool(self.att_kind or self.def_kind)
 
     def as_dict(self) -> dict:
         return asdict(self)
+
+
+def test_key(t: TestPackage) -> str:
+    """What a test does, as a string (TestPackage.key())."""
+    return json.dumps(t.key())
+
+
+def variants(tests: list[TestPackage], role: str) -> dict[str, tuple[TestPackage, str]]:
+    """The tests (the same once only: what a phase doesn't offer is left out of them, which can make two
+    the same) and the variants the army plan needs, by key: (test, USER / FLOOR / TWIN)."""
+    state = (CHARGED if role == ATTACKER else IN_COVER,)
+    out = {test_key(t): (t, USER) for t in tests}
+    for t in tests:
+        for v, kind in ((t.without(stratagems=True), FLOOR), (t.without(flags=state), TWIN),
+                        (t.without(True, state), TWIN)):
+            out.setdefault(test_key(v), (v, kind))
+    return out
 
 
 def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) -> list[TestCase]:
@@ -92,14 +136,27 @@ def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) ->
                 if not weapons:
                     continue                 # nothing fires in this phase
                 seed = zlib.crc32(f"{a.name}|{d.name}|{phase}".encode())
-                # what a phase doesn't offer is left out of its tests, which can make two tests the same
-                att = {t.key(): t for t in tests}
-                dfn = {t.key(): t for t in d.tests.get(phase, [])}
-                for at in att.values():
-                    for dt in dfn.values():
+                att = variants(tests, ATTACKER)
+                dfn = variants(d.tests.get(phase, []), "defender")
+                for at, ak in att.values():
+                    for dt, dk in dfn.values():
                         cases.append(TestCase(len(cases), a.name, d.name, phase, at, dt, a.points, d.points,
-                                              a.side, d.side, weapons, seed, a.helpers, d.helpers))
+                                              a.side, d.side, weapons, seed, a.helpers, d.helpers, ak, dk))
     return cases
+
+
+def case_sides(case: TestCase):
+    """(attacker Side, defender Side, Conditions) of a test: each side with what its test selects."""
+    from uwur.api import Conditions, Side, Support, UnitSpec
+    att, dfn = Side.from_dict(case.att_side), Side.from_dict(case.def_side)
+    for side, test, helpers in ((att, case.att_test, case.att_helpers), (dfn, case.def_test, case.def_helpers)):
+        side.stratagems = list(test.stratagems)
+        side.activated = list(test.rules)
+        side.selections = {**side.selections, **test.choices}
+        side.support = [Support(UnitSpec.from_dict(helpers[u])) for u in test.support if u in helpers]
+    cond = Conditions(phase=case.phase, distance=case.att_test.distance, turn=case.turn,
+                      flags=sorted(set(case.att_test.flags) | set(case.def_test.flags)))
+    return att, dfn, cond
 
 
 def percentile(probs: list[float], q: float) -> int:
@@ -133,27 +190,24 @@ def _engine():
 
 def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
     """Run one test. Top-level so worker processes can import it."""
-    from uwur.api import Conditions, Side, Support, UnitSpec
     engine = engine or _engine()
     base = dict(id=case.id, attacker=case.attacker, defender=case.defender, phase=PHASE_LABEL[case.phase],
                 att_test=case.att_test.label(), def_test=case.def_test.label(), att_points=case.att_points,
                 def_points=case.def_points)
+    which = dict(att_key=test_key(case.att_test), def_key=test_key(case.def_test),
+                 att_strats=list(case.att_test.stratagems), def_strats=list(case.def_test.stratagems),
+                 att_flags=list(case.att_test.flags), def_flags=list(case.def_test.flags),
+                 att_kind=case.att_kind, def_kind=case.def_kind)
     try:
-        att, dfn = Side.from_dict(case.att_side), Side.from_dict(case.def_side)
-        for side, test, helpers in ((att, case.att_test, case.att_helpers), (dfn, case.def_test, case.def_helpers)):
-            side.stratagems = list(test.stratagems)
-            side.activated = list(test.rules)
-            side.selections = {**side.selections, **test.choices}
-            side.support = [Support(UnitSpec.from_dict(helpers[u])) for u in test.support if u in helpers]
-        cond = Conditions(phase=case.phase, distance=case.att_test.distance,
-                          flags=sorted(set(case.att_test.flags) | set(case.def_test.flags)))
+        att, dfn, cond = case_sides(case)
         r = engine.duel(att, dfn, cond, weapons=case.weapons, trials=trials, seed=case.seed)
         models, wounds = r.defender["models"], r.defender["wounds"]
         if not r.sim:                       # nothing could attack it (out of range, not visible)
             r.sim = {"wounds_dist": [1.0], "kills_dist": [1.0], "p_wipe": 0.0}
     except Exception as e:  # noqa: BLE001 - one bad test must not stop the sweep
         return TestRecord(**base, models=0, wounds=0, dmg_mean=0, dmg_sd=0, dmg_p5=0, dmg_p95=0, slain_mean=0,
-                          slain_p5=0, slain_p95=0, p_wipe=0, frac_wounds=0, pts_removed=0, pts_per_100=0, error=str(e))
+                          slain_p5=0, slain_p95=0, p_wipe=0, frac_wounds=0, pts_removed=0, pts_per_100=0, error=str(e),
+                          **which)
     dmg, dmg_sd = moments(r.sim["wounds_dist"])
     slain, _ = moments(r.sim["kills_dist"])
     pts_removed = case.def_points * slain / max(1, models)
@@ -165,6 +219,7 @@ def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
         slain_p95=float(percentile(r.sim["kills_dist"], 0.95)),
         p_wipe=r.sim["p_wipe"], frac_wounds=dmg / max(1, wounds),
         pts_removed=pts_removed, pts_per_100=100 * pts_removed / max(1, case.att_points),
+        wounds_dist=list(r.sim["wounds_dist"]), kills_dist=list(r.sim["kills_dist"]), **which,
     )
 
 
@@ -218,7 +273,7 @@ def run_sweep(cases: list[TestCase], trials: int = 5_000, workers: int | None = 
 
 def to_csv(records: list[TestRecord], path) -> None:
     import csv
-    rows = [r.as_dict() for r in records]
+    rows = [{k: v for k, v in r.as_dict().items() if k not in ("wounds_dist", "kills_dist")} for r in records]
     if not rows:
         return
     with open(path, "w", newline="", encoding="utf-8") as f:

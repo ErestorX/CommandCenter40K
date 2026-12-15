@@ -194,16 +194,25 @@ class OptimizerTest(unittest.TestCase):
         self.assertTrue(self.win.results_btn.isEnabled())
         self.assertIn(f"{cases:,} of {cases:,} tests shown", res.count_lbl.text())
 
-        # the army plan: shown first, and saved for the other windows
+        # the army plan: shown first, made on a thread of its own (two rounds, their turns), saved for the other windows
         self.assertEqual(res.nb.currentIndex(), PLAN)
-        self.assertEqual(len(res.plan_atts.keys()), 2)
-        self.assertEqual(len(res.plan_defs.keys()), 2)
+        self.assertTrue(wait_until(lambda: res.plan is not None, 120), res.plan_status.text())
+        self.assertEqual([t.side for t in res.plan.turns], ["ours", "theirs", "ours", "theirs"])
+        self.assertEqual(res.plan_units.topLevelItemCount(), 2)
+        self.assertGreaterEqual(res.plan_turns.topLevelItemCount(), 4)
+        self.assertGreater(res.plan_mine.topLevelItemCount(), 0)
+        self.assertGreater(res.plan_profiles.topLevelItemCount(), 0)
+        self.assertIn("Value removed", res.plan_summary.text())
         saved = self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path)
         self.assertEqual(len(saved.entries), 2)
-        res.plan_slider.setValue(8)
-        self.assertEqual(res.weight_lbl.text(), "80% wounds · 20% points")
-        self.assertTrue(wait_until(lambda: not res._plan_timer.isActive()))
-        self.assertEqual(self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path).settings["weight"], 0.8)
+        self.assertTrue(all(e.primary for e in saved.entries))
+        res.mu_slider.setValue(10)                                          # a unit's value: this game's only
+        self.assertEqual(res.mu_lbl.text(), "0% points")
+        self.assertIn("again", res.plan_status.text())
+        first = res.plan
+        res.make_plan()
+        self.assertTrue(wait_until(lambda: res.plan is not first, 120), res.plan_status.text())
+        self.assertEqual(self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path).settings["mu"], 0.0)
 
         # the matrix: a click lists a pairing's tests, a right click hides them
         res.nb.setCurrentIndex(MATRIX)

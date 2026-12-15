@@ -91,7 +91,9 @@ def _combine(items: list[Agg], mode: str, same_scenario: bool = False) -> Agg:
 
 class ResultSet:
     def __init__(self, records: list[TestRecord]):
-        self.records = [r for r in records if not r.error]
+        """The user's tests are shown; the variants the army plan needs (TestRecord.implicit) are kept apart."""
+        self.records = [r for r in records if not r.error and not r.implicit]
+        self.implicit = [r for r in records if not r.error and r.implicit]
         self.errors = [r for r in records if r.error]
         self.hidden: set[int] = set()
         self.excluded: dict[str, set[str]] = {d: set() for d in DIMS}

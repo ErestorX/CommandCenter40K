@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QGridLayout, QHBoxLayout, QSizePolicy, QVBoxLayout
 
 from command_center.analysis.army_plans import pair_key
 from command_center.deploy.arrange import Rect, arrange
+from command_center.lists.split import split_list, to_json
 from command_center.ui.registry import Selection, register_tool
 from command_center.ui.tools.holomap.map_view import DRAWN, OVERLAYS, Legend, UnitMap
 from command_center.ui.tools.holomap.score_oracle import ScoreOracle
@@ -57,6 +58,12 @@ class HolomapWindow(ToolWindow):
         body = QHBoxLayout(self)
         body.setContentsMargins(8, 8, 8, 8)
         body.setSpacing(8)
+        plans = self.ctx.army_plans                             # the Engagement Optimizer's army plan, kept live
+        self.plan = plans.get(selection.attacker.path, selection.defender.path)
+        # the lists as the plan's run had them: its units split (Split Units), else none
+        self.splits = {role: self.plan.splits_of(role) if self.plan else {} for role in ROLES}
+        self.armies = {role: split_list(self.ctx.engine, army, self.splits[role])
+                       for role, army in (("attacker", selection.attacker), ("defender", selection.defender))}
         self.side = SidePanel(self)
         self.board_area = BoardArea(self)                       # the boards and the info panel: placed by arrange
         for part, share in ((self.side, 1), (self.board_area, 2)):
@@ -68,8 +75,6 @@ class HolomapWindow(ToolWindow):
             m.on_select = self._on_select
         self.selected: tuple[UnitMap, str] | None = None        # the unit token later functions act on
         self.placed: dict[str, object] = {}                     # token key -> roster row on the maps
-        plans = self.ctx.army_plans                             # the Engagement Optimizer's army plan, kept live
-        self.plan = plans.get(selection.attacker.path, selection.defender.path)
         self._unsubscribe = plans.subscribe(self._on_plan_saved)
         self.oracle: ScoreOracle | None = None                  # the floating score window, when open
         self._arrange_timer = QTimer(self)
@@ -170,6 +175,8 @@ class HolomapWindow(ToolWindow):
         if isinstance(shown, list) and len(shown) == len(self.shown) and any(v is True for v in shown):
             for tick, on in zip(self.shown, shown):
                 tick.setChecked(on is True)
+        if game.get("splits", {}) != self._splits_json():
+            return              # saved with other units split: their rows are other units now
         for key in game.get("units") if isinstance(game.get("units"), list) else []:
             role, _, row = str(key).partition(":")
             if role in self.side.rows and row in self.side.rows[role] and key not in self.placed:
@@ -178,6 +185,10 @@ class HolomapWindow(ToolWindow):
         for m in self.maps:
             if m.layout_data:
                 m.apply_state(boards.get(m.layout_data.get("id")))
+
+    def _splits_json(self) -> dict:
+        """The units split (as the army plan's run): kept with the game, whose units are the split lists' rows."""
+        return {role: to_json(c) for role, c in self.splits.items() if c}
 
     def changed(self):
         """Something of the game changed: it is saved shortly, once for a burst of changes."""
@@ -197,7 +208,8 @@ class HolomapWindow(ToolWindow):
         for m in self.maps:
             if m.layout_data:
                 boards[m.layout_data.get("id")] = m.units_state()
-        self.game.update(shown=[tick.isChecked() for tick in self.shown], units=list(self.placed), boards=boards)
+        self.game.update(shown=[tick.isChecked() for tick in self.shown], units=list(self.placed), boards=boards,
+                         splits=self._splits_json())
         self.ctx.games.save(self.selection.attacker.path, self.selection.defender.path, self.game)
 
     # ---------------------------------------------------------------- the boards viewed, and their place

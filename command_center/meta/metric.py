@@ -99,6 +99,20 @@ def detachments(lists: list[EventList]) -> list[Standing]:
     return rank(lists, lambda e: e.detachments)
 
 
+ARMY_DP = 3                                 # the Detachment Points of an army (11th edition)
+
+
+def combinations(lists: list[EventList], dp: dict[str, int], total: int = ARMY_DP, top: int = 5) -> list[Standing]:
+    """The `top` most played combinations of detachments whose Detachment Points (`dp`) add up to `total`, a
+    single detachment of that many among them; the lists with another total (or a detachment of unknown
+    DP) are left out of them, but not out of their popularity's base."""
+    def combo(e: EventList) -> list[str]:
+        if e.detachments and all(d in dp for d in e.detachments) and sum(dp[d] for d in e.detachments) == total:
+            return [" + ".join(sorted(e.detachments))]
+        return []
+    return sorted(rank(lists, combo), key=lambda s: (-s.lists, -s.success, s.name))[:top]
+
+
 def dispositions(lists: list[EventList]) -> list[Standing]:
     return rank(lists, lambda e: [e.disposition])
 

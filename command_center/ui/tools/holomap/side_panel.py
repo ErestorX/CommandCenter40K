@@ -58,7 +58,7 @@ class SidePanel(Panel):
     def __init__(self, win: "HolomapWindow"):
         super().__init__()
         self.win = win
-        armies = (win.selection.attacker, win.selection.defender)
+        armies = (win.armies["attacker"], win.armies["defender"])          # split as the army plan's run
         col = QVBoxLayout(self)
         col.setContentsMargins(10, 10, 10, 10)
         col.setSpacing(0)

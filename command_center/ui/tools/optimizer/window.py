@@ -7,13 +7,17 @@ from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QHBoxLayout, QProgressBar, QSizePolicy, QVBoxLayout
+from PySide6.QtWidgets import QDialog, QHBoxLayout, QProgressBar, QSizePolicy, QVBoxLayout
 
-from command_center.analysis.plan import ATTACKER, DEFENDER, PHASES, PlanStore, active_weapons, offered_keys
+from command_center.analysis.plan import (ATTACKER, CHARGED, DEFENDER, FIGHT, PHASES, SHOOTING, PlanStore, TestPackage,
+                                          UnitPlan, active_weapons, offered_keys)
+from command_center.analysis.planner import PlanInputs
 from command_center.analysis.sweep import AttackerSpec, DefenderSpec, build_cases, default_workers, run_sweep
+from command_center.lists.split import split_list, valid
 from command_center.lists.store import SavedList
 from command_center.ui.options import RuleIndex, merge_options, rule_index
 from command_center.ui.registry import Selection, register_tool
+from command_center.ui.split_dialog import SplitDialog
 from command_center.ui.tools.optimizer.unit_panel import UnitPlanPanel
 from command_center.ui.toolwindow import ToolWindow
 from command_center.ui.widgets import Combo, Panel, Table, button, label
@@ -25,6 +29,7 @@ if TYPE_CHECKING:
 TRIALS = {"2,000 (fast)": 2_000, "5,000": 5_000, "10,000": 10_000, "20,000 (precise)": 20_000}
 SAVE_DELAY = 400            # ms after the last change before the plans are saved
 COUNTING = "Counting the tests…"
+PLAN_TRIALS = 2_000         # trials of the army plan's own tests and sequences (at most those of the run)
 
 
 def options_against(engine, mine: SavedList, others: SavedList, role: str, index: int, phase: str,
@@ -60,21 +65,60 @@ class OptimizerWindow(ToolWindow):
         self._n_cases = 0
         self.workers = default_workers()                # every CPU: worker processes, each with an engine
         self.results = None
+        self.results_splits: dict = {}                  # the units split in the run the results come from
+        self.results_inputs: PlanInputs | None = None   # what the army plan of the results is made from
         self.result_windows: list = []
         self._options: dict[tuple, object] = {}        # (role, unit, phase) -> what UWUr offers it
         self._weapons: dict[tuple, list] = {}
         self._rules: dict[tuple, RuleIndex] = {}        # (role, unit) -> the texts of what it is offered
         self._support: dict[tuple, list] = {}           # (role, unit) -> the units that can support it
+        self.saved = {ATTACKER: selection.attacker, DEFENDER: selection.defender}   # the lists as saved
+        # the units split, per side (saved with the tests; the Field Holomap follows the plan made with them)
+        self.splits = {role: valid(self.ctx.engine, army, self.store.splits(army, role))
+                       for role, army in self.saved.items()}
+        self.shown = {role: split_list(self.ctx.engine, army, self.splits[role]) for role, army in self.saved.items()}
 
-        body = QHBoxLayout(self)
-        body.setContentsMargins(8, 8, 8, 8)
-        body.setSpacing(8)
-        self.left = UnitPlanPanel(self, selection.attacker, ATTACKER)
-        self.right = UnitPlanPanel(self, selection.defender, DEFENDER)
+        self.body = QHBoxLayout(self)
+        self.body.setContentsMargins(8, 8, 8, 8)
+        self.body.setSpacing(8)
+        self.left = UnitPlanPanel(self, self.shown[ATTACKER], ATTACKER)
+        self.right = UnitPlanPanel(self, self.shown[DEFENDER], DEFENDER)
         self.mid = self._build_middle()
         for panel in (self.left, self.mid, self.right):
             panel.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)     # thirds, whatever they hold
-            body.addWidget(panel, 1)
+            self.body.addWidget(panel, 1)
+        self._count_later()
+
+    def split_units(self, panel, choices: dict[int, str] | None = None):
+        """Choose a side's units to split (the dialog, unless `choices` are given): its panel is made again
+        on the split list. The tests are kept per unit name: a split unit's halves have tests of their own."""
+        role = panel.role
+        if self._running or self._counting:
+            return
+        if choices is None:
+            dialog = SplitDialog(self, self.ctx.engine, self.saved[role], self.splits[role])
+            if dialog.exec() != QDialog.Accepted:
+                return
+            choices = dialog.choices
+        if choices == self.splits[role]:
+            return
+        self.splits[role] = dict(choices)
+        self.store.set_splits(self.saved[role], role, choices)
+        self.shown[role] = split_list(self.ctx.engine, self.saved[role], choices)
+        for cache in (self._options, self._rules, self._support):        # keyed by unit index: the places moved
+            for key in [k for k in cache if k[0] == role]:
+                del cache[key]
+        self._weapons.clear()
+        new = UnitPlanPanel(self, self.shown[role], role)
+        new.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Preferred)
+        self.body.replaceWidget(panel, new)
+        panel.hide()
+        panel.deleteLater()
+        if role == ATTACKER:
+            self.left = new
+        else:
+            self.right = new
+        self._save_timer.start(SAVE_DELAY)
         self._count_later()
 
     # ------------------------------------------------------------------ middle column
@@ -190,8 +234,8 @@ class OptimizerWindow(ToolWindow):
 
     # ------------------------------------------------------------------ what UWUr offers
     def _armies(self, role: str) -> tuple[SavedList, SavedList]:
-        """(the unit's list, the other list)."""
-        return (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
+        """(the unit's list, the other list), as the panels show them (split)."""
+        return (self.shown[ATTACKER], self.shown[DEFENDER])[::1 if role == ATTACKER else -1]
 
     def unit_support(self, role: str, index: int) -> list:
         """The units of a unit's list UWUr says can support it, in either phase: (label, uwur SupportOption)."""
@@ -234,7 +278,7 @@ class OptimizerWindow(ToolWindow):
 
     def weapons(self, army: SavedList, index: int, phase: str) -> list:
         """The unit's weapons in a phase (uwur WeaponChoice), in UWUr's order."""
-        key = (army.path, index, phase)
+        key = (army.path, army.labels[index], phase)
         if key not in self._weapons:
             try:
                 self._weapons[key] = self.ctx.engine.weapons(army.side(index), phase)
@@ -269,6 +313,30 @@ class OptimizerWindow(ToolWindow):
                                      helpers(DEFENDER, i)))
         return atts, defs
 
+    def reverse_specs(self) -> tuple[list[AttackerSpec], list[DefenderSpec]]:
+        """The defending units attacking ours, for the army plan (their turns, and their threat): with
+        nothing selected (UWUr's default weapons), charged in the Fight phase."""
+        army, mine = self.right.army, self.left.army
+        atts = []
+        for i in self.right.selected_units():
+            weapons = {ph: active_weapons(self.weapons(army, i, ph), UnitPlan(), ph) for ph in PHASES}
+            atts.append(AttackerSpec(army.labels[i], self.right.points[i], army.side(i).to_dict(), weapons,
+                                     {SHOOTING: [TestPackage()], FIGHT: [TestPackage(flags=[CHARGED])]}))
+        defs = [DefenderSpec(mine.labels[i], self.left.points[i], mine.side(i).to_dict(),
+                             {ph: [TestPackage()] for ph in PHASES}) for i in self.left.selected_units()]
+        return atts, defs
+
+    def strat_cp(self, army: SavedList) -> dict[str, int]:
+        """What each stratagem of a list costs (CP)."""
+        engine, spec = self.ctx.engine, army.spec
+        return {s.name: s.cp for s in [*engine.core_stratagems(), *engine.stratagems(spec.view, spec.detachments)]}
+
+    def plan_inputs(self, cases, atts: list[AttackerSpec], defs: list[DefenderSpec], trials: int) -> PlanInputs:
+        r_atts, r_defs = self.reverse_specs()
+        return PlanInputs(cases, r_atts, r_defs, {a.name: a.points for a in atts}, {d.name: d.points for d in defs},
+                          {d.name: d.side for d in defs}, self.strat_cp(self.left.army), self.strat_cp(self.right.army),
+                          min(trials, PLAN_TRIALS))
+
     # ------------------------------------------------------------------ running
     def run(self):
         if self._running or self._counting:
@@ -278,6 +346,8 @@ class OptimizerWindow(ToolWindow):
         if not cases:
             return
         self._trials = trials = TRIALS.get(self.trials_box.currentText(), 5_000)
+        self._run_splits = {role: dict(c) for role, c in self.splits.items()}
+        self._run_inputs = self.plan_inputs(cases, atts, defs, trials)
         workers = max(1, self.workers)
         self._running, self._cancel = True, False
         self.run_btn.setEnabled(False)
@@ -321,6 +391,8 @@ class OptimizerWindow(ToolWindow):
         records = records or []
         self.progress.setValue(len(records))
         self.results = records
+        self.results_splits = self._run_splits
+        self.results_inputs = self._run_inputs
         errors = sum(bool(r.error) for r in records)
         what = "Cancelled after" if self._cancel else "Finished"
         self.status.setText(f"{what} {len(records):,} tests in {el:.1f}s ({self._trials:,} trials each)"
@@ -337,7 +409,7 @@ class OptimizerWindow(ToolWindow):
         if not self.results:
             return None
         from command_center.ui.tools.optimizer.results import ResultsWindow
-        w = ResultsWindow(self, self.results, self.selection)
+        w = ResultsWindow(self, self.results, self.selection, self.results_splits, self.results_inputs)
         self.result_windows.append(w)
         w.show()
         return w

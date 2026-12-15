@@ -23,6 +23,8 @@ SHOOTING, FIGHT = "shooting", "fight"
 PHASES = (SHOOTING, FIGHT)
 PHASE_LABEL = {SHOOTING: "Shooting", FIGHT: "Fight"}
 NOTHING = "Nothing selected"
+CHARGED = "attacker.charged"             # board states the army plan weighs by their likelihood
+IN_COVER = "target.in_cover"
 
 
 @dataclass
@@ -59,6 +61,12 @@ class TestPackage:
         if self.distance is not None:
             parts.append(f'at {self.distance:g}"')
         return ", ".join(parts) or NOTHING
+
+    def without(self, stratagems: bool = False, flags: tuple[str, ...] = ()) -> "TestPackage":
+        """The same test without its stratagems and / or some board states: its floor (what the unit does with
+        no CP spent) and its twin with a state that didn't happen (not charged, not in cover)."""
+        return replace(self, stratagems=[] if stratagems else list(self.stratagems),
+                       flags=[f for f in self.flags if f not in flags])
 
     def within(self, offered: set[str]) -> "TestPackage":
         """The test without what `offered` (offered_keys of a phase) doesn't have."""
@@ -131,10 +139,26 @@ class UnitPlan:
 class PlanStore:
     """Plans keyed by list file, role and unit label; saved as JSON."""
 
+    SPLITS = "__splits__"           # the file's entry for the units split: {"<list file>|<role>": {index: rule}}
+
     def __init__(self, path: Path | None = None):
         self.path = Path(path) if path else config.USER_DATA_DIR / "test_plans.json"
         self._plans: dict[str, UnitPlan] = {}
+        self._splits: dict[str, dict[str, str]] = {}
         self._load()
+
+    def splits(self, army, role: str) -> dict[int, str]:
+        """The units of a list (as saved) the user split for this side: index -> rule."""
+        from command_center.lists.split import from_json
+        return from_json(self._splits.get(f"{army.path.name}|{role}"))
+
+    def set_splits(self, army, role: str, choices: dict[int, str]) -> None:
+        from command_center.lists.split import to_json
+        key = f"{army.path.name}|{role}"
+        if choices:
+            self._splits[key] = to_json(choices)
+        else:
+            self._splits.pop(key, None)
 
     @staticmethod
     def key(army, role: str, label: str) -> str:
@@ -152,11 +176,14 @@ class PlanStore:
         return [k for k in self._plans if k.split("|")[0] == list_name]
 
     def forget(self, list_name: str) -> int:
-        """Drop what is saved for a list file, and save. How many plans went."""
+        """Drop what is saved for a list file (its splits too), and save. How many plans went."""
         gone = self.of_list(list_name)
         for k in gone:
             del self._plans[k]
-        if gone:
+        splits = [k for k in self._splits if k.split("|")[0] == list_name]
+        for k in splits:
+            del self._splits[k]
+        if gone or splits:
             self.save()
         return len(gone)
 
@@ -165,6 +192,9 @@ class PlanStore:
             raw = json.loads(self.path.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             return
+        splits = raw.pop(self.SPLITS, None)
+        if isinstance(splits, dict):
+            self._splits = {k: v for k, v in splits.items() if isinstance(v, dict)}
         for k, d in raw.items():
             try:
                 p = UnitPlan.from_dict(d)
@@ -177,6 +207,8 @@ class PlanStore:
     def save(self) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         data = {k: asdict(p) for k, p in self._plans.items()}
+        if self._splits:
+            data[self.SPLITS] = self._splits
         tmp = self.path.with_suffix(".tmp")
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         tmp.replace(self.path)
@@ -191,8 +223,20 @@ def weapon_key(phase: str, weapon: str, profile: str) -> str:
 
 def weapon_on(plan: UnitPlan, phase: str, choice, profile: str) -> bool:
     """Does this profile of a weapon (uwur WeaponChoice) fire in the phase? What UWUr fires by default (one
-    profile of several), unless the plan says otherwise."""
+    profile of several), unless the plan says otherwise. A Hunter profile (04.01.03) is not a choice: UWUr
+    uses it against the units it can target. One a plan saved as firing (before UWUr told them apart) fires
+    the weapon with its default profile."""
+    if profile in choice.hunter:
+        return False
+    if any(plan.weapons.get(weapon_key(phase, choice.name, h)) for h in choice.hunter):
+        return profile == (choice.default or choice.choices()[0])
     return plan.weapons.get(weapon_key(phase, choice.name, profile), profile == choice.default)
+
+
+def hunter_hint(choice) -> str:
+    """What a weapon (uwur WeaponChoice) does against the units its Hunter profiles can target ("" if none)."""
+    return "\n".join(f"Hunter: {p} against {kw} units (UWUr picks it from the target)"
+                     for p, kw in choice.hunter.items())
 
 
 def type_picked(choices, picked) -> tuple[set[str], set[str]]:
@@ -208,10 +252,11 @@ def type_picked(choices, picked) -> tuple[set[str], set[str]]:
 
 
 def active_weapons(choices, plan: UnitPlan, phase: str) -> list[str]:
-    """The weapons that fire, as uwur.api's duel takes them ("Weapon:Profile"), one profile per weapon."""
+    """The weapons that fire, as uwur.api's duel takes them ("Weapon:Profile"), one profile per weapon (never
+    a Hunter one: "Melta Rifle", and UWUr uses its Hunter profile against MONSTER/VEHICLE units)."""
     out = []
     for w in choices:
-        prof = next((p for p in w.profiles if weapon_on(plan, phase, w, p)), None)
+        prof = next((p for p in w.choices() if weapon_on(plan, phase, w, p)), None)
         if prof:
             out.append(w.arg(prof))
     return out

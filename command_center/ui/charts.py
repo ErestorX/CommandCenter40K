@@ -455,3 +455,87 @@ class StemChart(_Items):
             return None
         n = int((pos.x() - self.AXIS) // self._geom()[0])
         return self.items[n] if pos.x() >= self.AXIS and 0 <= n < len(self.items) else None
+
+
+# =============================================================================
+# two rates overlaid per row
+# =============================================================================
+@dataclass
+class RateItem:
+    key: object
+    label: str
+    pick: float                       # 0..1: the wide bar
+    win: float                        # 0..1: the thin bar on it
+    sublabel: str = ""
+    faint: bool = False               # drawn faded (too few to trust)
+    tip: list[str] = field(default_factory=list)
+
+
+class RateChart(_Items):
+    """A row per item: its pick rate as a wide bar and its win rate as a thin bar laid over it, both on one
+    0-100% scale, with a dashed line at a reference rate (the faction's win rate). Scrolls vertically."""
+
+    ROW = 38
+    PICK, WIN = SLOTS[0], SLOTS[1]
+
+    def __init__(self):
+        super().__init__()
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
+        self.reference: float | None = None
+        self.legend = [("Pick rate", self.PICK), ("Win rate", self.WIN)]
+
+    def set_rates(self, items: list[RateItem], reference: float | None = None, empty_text: str = ""):
+        self.reference = reference
+        self.set_data(items, legend=self.legend + ([("Faction win rate", INK_2)] if reference is not None else []),
+                      empty_text=empty_text)
+
+    TOP = 44                          # the legend, then the scale's values
+
+    def extent(self):
+        return 10, (self.TOP + len(self.items) * self.ROW + 8) if self.items else 10
+
+    def paint(self, p: QPainter):
+        if not self.items:
+            self.paint_empty(p)
+            return
+        W = max(self.room[0], 260)
+        label_w = min(220, max(110, int(W * 0.34)))
+        value_w = 70
+        x0, x1 = label_w + 8, W - value_w - 6
+        top, bottom = self.TOP, self.TOP + len(self.items) * self.ROW
+        small, tiny, bold = self.face(9), self.face(8), self.face(8, True)
+        self.legend_row(p, 8, self.legend)
+        for k in range(5):                                       # 0, 25, 50, 75, 100%
+            gx = x0 + (x1 - x0) * k / 4
+            if k:
+                p.setPen(QColor(GRID))
+                p.drawLine(QPointF(gx, top), QPointF(gx, bottom))
+            self.text(p, QRectF(gx - 20, top - 16, 40, 14), Qt.AlignHCenter | Qt.AlignBottom, f"{25 * k}%", INK_2, tiny)
+        for n, it in enumerate(self.items):
+            y = top + n * self.ROW
+            if self._hovered is not None and self._hovered is it.key:
+                p.fillRect(QRectF(0, y, W, self.ROW), QColor(GRID))
+            ink = INK_3 if it.faint else INK
+            if it.sublabel:
+                self.text(p, QRectF(0, y + 3, label_w, 17), Qt.AlignRight | Qt.AlignVCenter, it.label, ink, small)
+                self.text(p, QRectF(0, y + 19, label_w, 15), Qt.AlignRight | Qt.AlignVCenter, it.sublabel, INK_2, tiny)
+            else:
+                self.text(p, QRectF(0, y, label_w, self.ROW), Qt.AlignRight | Qt.AlignVCenter | WRAP, it.label, ink, small)
+            p.setOpacity(0.45 if it.faint else 1.0)
+            p.fillRect(QRectF(x0, y + 8, max(1.0, it.pick * (x1 - x0)), self.ROW - 16), QColor(self.PICK))
+            p.fillRect(QRectF(x0, y + self.ROW / 2 - 3, max(1.0, it.win * (x1 - x0)), 6), QColor(self.WIN))
+            p.setOpacity(1.0)
+            self.text(p, QRectF(x1 + 4, y + 3, value_w - 4, 16), Qt.AlignRight | Qt.AlignVCenter,
+                      f"{it.pick:.0%} picked", INK, bold)
+            self.text(p, QRectF(x1 + 4, y + 19, value_w - 4, 15), Qt.AlignRight | Qt.AlignVCenter,
+                      f"{it.win:.0%} won", INK_2, tiny)
+        if self.reference is not None:
+            rx = x0 + self.reference * (x1 - x0)
+            p.setPen(QPen(QColor(INK_2), 1, Qt.DashLine))
+            p.drawLine(QPointF(rx, top), QPointF(rx, bottom))
+        p.setPen(QColor(INK_3))
+        p.drawLine(QPointF(x0, top), QPointF(x0, bottom))
+
+    def item_at(self, pos):
+        n = int((pos.y() - self.TOP) // self.ROW)
+        return self.items[n] if pos.y() >= self.TOP and 0 <= n < len(self.items) else None

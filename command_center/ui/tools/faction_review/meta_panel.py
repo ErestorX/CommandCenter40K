@@ -1,6 +1,8 @@
-"""The Faction Review's Meta analysis tab: the tournament lists pasted for the faction (view), and what
-they say (command_center.meta): the detachments, Force Dispositions and units ranked by success, and the
-two most successful archetypes.
+"""The Faction Review's Meta analysis, the right third of its window: the tournament lists pasted for the
+faction (view), and what they say (command_center.meta). Detachments and Force Dispositions are bar charts
+(pick rate, win rate over it, most successful first), with the five most played detachment combinations
+of 3 DP under the detachments'; units are a table ranked by success; then the lists, and the two most
+successful archetypes.
 
 The lists come from the user: "Open Listhammer" opens the faction's results in their browser; they open
 a player's list there, copy it, and paste it with the player's record in "Add list". The app fetches
@@ -15,11 +17,12 @@ from urllib.parse import quote
 from PySide6.QtCore import QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QDialog, QGridLayout, QHBoxLayout, QLineEdit, QMessageBox, QPlainTextEdit, QScrollArea,
-                               QSplitter, QTabWidget, QVBoxLayout, QWidget)
+                               QTabWidget, QVBoxLayout, QWidget)
 
 from command_center.meta import archetypes, metric
 from command_center.meta.lists import Catalogue, EventList, catalogue
 from command_center.meta.reader import read_list
+from command_center.ui.charts import RateChart, RateItem
 from command_center.ui.richtext import RichTextView
 from command_center.ui.theme import C
 from command_center.ui.widgets import Combo, Table, Tick, TickGrid, button, label, pct
@@ -36,9 +39,10 @@ SUCCESS_TIP = ("Success: the share of the faction's wins earned by the lists wit
                f"Smoothed: its win rate pulled towards the faction's, as if {metric.SMOOTHING} more games had been played "
                "at the faction's rate:\nthe fewer its games, the closer. A draw counts as half a win. "
                f"Dimmed: in fewer than {metric.FEW_LISTS} lists.")
-COLUMNS = [("n", "Name"), ("l", "Lists"), ("p", "Played"), ("g", "Games"), ("w", "Win %"), ("s", "Smoothed"),
-           ("x", "Success")]
-WIDTHS = [-200, 52, 64, 56, 60, 76, 70]
+COLUMNS = [("n", "Name"), ("l", "Lists"), ("p", "Played"), ("w", "Win %"), ("x", "Success")]
+WIDTHS = [-130, 42, 54, 52, 60]
+CHART_TIP = "Most successful first: success weighs how often it is played and how often it wins."
+TOP_COMBINATIONS = 5
 
 
 def share(x: float) -> str:
@@ -52,11 +56,21 @@ def parse_record(text: str) -> tuple[int, int, int] | None:
     return (int(m.group(1)), int(m.group(2)), int(m.group(3) or 0)) if m else None
 
 
-def _table(units: bool = False) -> Table:
-    t = Table(COLUMNS + ([("c", "Copies")] if units else []), WIDTHS + ([60] if units else []), rows=8)
+def _table(units: bool = False, rows: int = 8) -> Table:
+    t = Table(COLUMNS + ([("c", "Copies")] if units else []), WIDTHS + ([52] if units else []), rows=rows)
     for i in range(1, len(COLUMNS)):
         t.headerItem().setToolTip(i, SUCCESS_TIP)
     return t
+
+
+def rate_item(r: metric.Standing) -> RateItem:
+    """A standing as a bar of the charts: its pick rate, its win rate as played."""
+    return RateItem(r.name, r.name, r.popularity, r.win_rate,
+                    f"{r.lists} list{'s' if r.lists != 1 else ''}  ·  success {share(r.success)}", r.few,
+                    [r.name, f"Picked: {pct(r.popularity)} of the lists ({r.lists})",
+                     f"Won: {pct(r.win_rate)} of {r.games} games (smoothed {pct(r.smoothed)})",
+                     f"Success: {share(r.success)} of the faction's wins"]
+                    + ([f"Fewer than {metric.FEW_LISTS} lists: not to be trusted"] if r.few else []))
 
 
 class MetaPanel(QWidget):
@@ -67,34 +81,46 @@ class MetaPanel(QWidget):
         self.view = ""
         self.cat: Catalogue | None = None
         col = QVBoxLayout(self)
-        col.setContentsMargins(6, 6, 6, 6)
+        col.setContentsMargins(0, 0, 0, 0)
         col.setSpacing(6)
+        col.addWidget(label("Meta analysis", "h2"))
+        self.summary = label("", wrap=True)
+        col.addWidget(self.summary)
         head = QHBoxLayout()
-        head.setSpacing(8)
-        self.summary = label("", "h2")
-        head.addWidget(self.summary, 1)
+        head.setSpacing(6)
         head.addWidget(button("Open Listhammer", self.open_listhammer, tip="The faction's tournament results, in your browser"))
         head.addWidget(button("Add list…", self.add_list, "accent"))
-        self.remove_btn = button("Remove list", self.remove_list)
+        self.remove_btn = button("Remove list", self.remove_list, tip="The list selected in Lists")
         head.addWidget(self.remove_btn)
+        head.addStretch(1)
         col.addLayout(head)
         self.note = label(HOW, "muted", wrap=True)
         col.addWidget(self.note)
 
-        split = QSplitter()
         self.tabs = QTabWidget()
-        self.detachments, self.dispositions, self.units = _table(), _table(), _table(units=True)
-        self.lists = Table([("pl", "Player"), ("ev", "Event"), ("d", "Detachments"), ("r", "Record"), ("u", "Units")],
-                           [-140, -160, -160, 60, 50], rows=8)
+        self.detachments = RateChart()
+        self.detachments.setToolTip(CHART_TIP)
+        self.combinations = _table(rows=TOP_COMBINATIONS)
+        self.combinations.headerItem().setText(0, "Detachments")
+        dets = QWidget()
+        box = QVBoxLayout(dets)
+        box.setContentsMargins(4, 4, 4, 4)
+        box.setSpacing(4)
+        box.addWidget(self.detachments, 1)
+        box.addWidget(label(f"The {TOP_COMBINATIONS} most played combinations of {metric.ARMY_DP} DP", "muted"))
+        box.addWidget(self.combinations)
+        self.combinations.fit_rows(1, TOP_COMBINATIONS)
+        self.dispositions = RateChart()
+        self.dispositions.setToolTip(CHART_TIP)
+        self.units = _table(units=True)
+        self.lists = Table([("pl", "Player"), ("ev", "Event"), ("d", "Detachments"), ("r", "Record")],
+                           [-90, -90, -120, 52], rows=8)
         self.lists.itemSelectionChanged.connect(self._list_selected)
-        for t, title in ((self.detachments, "Detachments"), (self.dispositions, "Force Dispositions"),
-                         (self.units, "Units"), (self.lists, "Lists")):
-            self.tabs.addTab(t, title)
-        split.addWidget(self.tabs)
         self.archetypes = RichTextView()
-        split.addWidget(self.archetypes)
-        split.setSizes([700, 600])
-        col.addWidget(split, 1)
+        for w, title in ((dets, "Detachments"), (self.dispositions, "Dispositions"), (self.units, "Units"),
+                         (self.lists, "Lists"), (self.archetypes, "Archetypes")):
+            self.tabs.addTab(w, title)
+        col.addWidget(self.tabs, 1)
 
     def entries(self) -> list[EventList]:
         return self.store.lists(self.view)
@@ -119,12 +145,14 @@ class MetaPanel(QWidget):
                                  f"win rate {pct(s.win_rate)} "
                                  f"± {pct(s.margin)}" + ("" if s.relevant else
                                                         f"  ·  {metric.RELEVANT_LISTS}+ lists recommended"))
-        self._fill(self.detachments, metric.detachments(lists))
-        self._fill(self.dispositions, metric.dispositions(lists))
+        empty, reference = "Add tournament lists to see them.", s.win_rate if lists else None
+        self.detachments.set_rates([rate_item(r) for r in metric.detachments(lists)], reference, empty)
+        self.dispositions.set_rates([rate_item(r) for r in metric.dispositions(lists)], reference, empty)
+        self._fill(self.combinations, metric.combinations(lists, self.cat.dp, top=TOP_COMBINATIONS))
         self._fill(self.units, metric.units(lists), units=True)
         self.lists.clear_rows()
         for i, e in enumerate(lists):
-            self.lists.add_row((e.player or "–", e.event or "–", e.detachment, e.record, sum(e.units.values())), key=i)
+            self.lists.add_row((e.player or "–", e.event or "–", e.detachment, e.record), key=i)
         self.remove_btn.setEnabled(False)
         self._show_archetypes(lists)
 
@@ -132,7 +160,7 @@ class MetaPanel(QWidget):
     def _fill(t: Table, rows: list[metric.Standing], units: bool = False):
         t.clear_rows()
         for r in rows:
-            values = [r.name, r.lists, pct(r.popularity), r.games, pct(r.win_rate), pct(r.smoothed), share(r.success)]
+            values = [r.name, r.lists, pct(r.popularity), pct(r.win_rate), share(r.success)]
             if units:
                 values.append(f"{r.copies:.1f}")
             t.add_row(values, key=r.name, color=C["dim"] if r.few else None)
@@ -140,7 +168,7 @@ class MetaPanel(QWidget):
     def _show_archetypes(self, lists: list[EventList]):
         w = self.archetypes
         w.clear()
-        w.h1("The two most successful archetypes")
+        w.h2("The two most successful archetypes")
         found = archetypes.archetypes(lists)
         if not found:
             w.meta("Add tournament lists to see them.")

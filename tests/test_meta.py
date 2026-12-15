@@ -12,7 +12,8 @@ from command_center.meta.reader import read_list
 CAT = Catalogue("Space Marines", ["Captain", "Librarian", "Intercessor Squad", "Redemptor Dreadnought", "Scout Squad",
                                   "Hellblaster Squad", "Infernus Squad", "Terminator Squad"],
                 ["Gladius Task Force", "Firestorm Assault Force", "Stormlance Task Force"],
-                ["Take and Hold", "Purge the Foe", "Disruption"])
+                ["Take and Hold", "Purge the Foe", "Disruption"],
+                {"Gladius Task Force": 3, "Firestorm Assault Force": 2, "Stormlance Task Force": 1})
 
 GW_APP = """Hugo's Gladius (1990 Points)
 
@@ -133,6 +134,17 @@ class MetricTest(unittest.TestCase):
         rows = {s.name: s for s in metric.detachments(lists)}
         self.assertEqual((rows["Gladius Task Force"].lists, rows["Stormlance Task Force"].lists), (4, 2))
         self.assertEqual(lists[-1].detachment, "Gladius Task Force + Stormlance Task Force")
+
+    def test_the_most_played_combinations_of_3_dp(self):
+        both = ["Firestorm Assault Force", "Stormlance Task Force"]
+        lists = [EventList(["Gladius Task Force"], {}, 3, 2), EventList(list(reversed(both)), {}, 4, 1),
+                 EventList(both, {}, 2, 3), EventList(["Stormlance Task Force"], {}, 5, 0),       # 1 DP: not 3
+                 EventList(["Made Up Force"], {}, 5, 0)]                                         # DP unknown
+        rows = metric.combinations(lists, CAT.dp)
+        self.assertEqual([(s.name, s.lists) for s in rows], [("Firestorm Assault Force + Stormlance Task Force", 2),
+                                                            ("Gladius Task Force", 1)])
+        self.assertAlmostEqual(rows[0].popularity, 2 / 5)                   # of every list
+        self.assertEqual(len(metric.combinations(lists * 3, CAT.dp, top=1)), 1)
 
     def test_units_and_dispositions(self):
         units = {s.name: s for s in metric.units(self.lists)}

@@ -10,10 +10,11 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QVBoxLayout
 
-from command_center.analysis.plan import type_picked
+from command_center.analysis.plan import hunter_hint, type_picked
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
+from command_center.ui.split_dialog import split_button
 from command_center.ui.theme import C
 from command_center.ui.views.rules import show_list_rules, show_unit_rules
 from command_center.ui.widgets import Combo, EyeButton, Panel, Table, button, label, pct
@@ -62,6 +63,8 @@ class ArmyPanel(Panel):
         head.addWidget(label(sub, "muted", wrap=True), 1)
         head.addWidget(EyeButton(lambda: show_list_rules(self.win, self.engine, self.army),
                                  "Army rules, detachments and stratagems"), 0, Qt.AlignTop)
+        self.split_btn = split_button(army, lambda: self.win.split_units(self))
+        head.addWidget(self.split_btn, 0, Qt.AlignTop)
         col.addLayout(head)
         col.addSpacing(6)
 
@@ -408,12 +411,13 @@ class ArmyPanel(Panel):
     # ---------------- weapons (attacker only) ----------------
     def set_weapons(self, choices):
         """This phase's weapons (uwur WeaponChoice), shown in firing order: a weapon new to the table goes
-        last, ticked if UWUr fires it by default (one profile of several: the first)."""
+        last, ticked if UWUr fires it by default (one profile of several: the first). Hunter profiles are not
+        offered: UWUr uses them against the units they can target."""
         self.choices = choices
         for w in choices:
             if w.name not in self.weapon_order:
                 self.weapon_order.append(w.name)
-                for p in w.profiles:
+                for p in w.choices():
                     self.checked.setdefault((w.name, p), p == w.default)
         self._show_weapons()
 
@@ -422,8 +426,8 @@ class ArmyPanel(Panel):
         return [by_name[n] for n in self.weapon_order if n in by_name]
 
     def _rows(self) -> list[tuple]:
-        """(weapon choice, profile) per row of the table."""
-        return [(w, p) for w in self._phase_weapons() for p in w.profiles]
+        """(weapon choice, profile) per row of the table: the profiles to choose from."""
+        return [(w, p) for w in self._phase_weapons() for p in w.choices()]
 
     def _profile(self, weapon: str, profile: str):
         built = self.built()
@@ -446,8 +450,11 @@ class ArmyPanel(Panel):
             item = t.add_row(("✓" if on else "", w.count, prof, rng, str(p.A), f"{p.skill}+" if p.skill else "N/A", p.S,
                               str(p.AP), str(p.D), ", ".join(ability_label(a) for a in p.abilities)),
                              key=i, color=None if on else C["dim"])
+            tips = [hunter_hint(w)] if w.hunter else []
             if engaged and not w.close_quarters:
-                item.setToolTip(2, "Engaged: only MONSTER and VEHICLE models shoot it (-1 to hit)")
+                tips.append("Engaged: only MONSTER and VEHICLE models shoot it (-1 to hit)")
+            if tips:
+                item.setToolTip(2, "\n".join(tips))
         if not t.keys():
             t.add_row(("", "", "No weapons for this phase", "", "", "", "", "", "", ""))
 
@@ -455,7 +462,7 @@ class ArmyPanel(Panel):
         """The weapons that fire, in firing order, as uwur.api's duel takes them ("Weapon:Profile")."""
         out = []
         for w in self._phase_weapons():
-            prof = next((p for p in w.profiles if self.checked.get((w.name, p))), None)
+            prof = next((p for p in w.choices() if self.checked.get((w.name, p))), None)
             if prof:
                 out.append(w.arg(prof))
         return out
@@ -472,8 +479,8 @@ class ArmyPanel(Panel):
                 if x.name in turn_off:
                     for p in x.profiles:
                         self.checked[(x.name, p)] = False
-                elif x.name in turn_on and not any(self.checked.get((x.name, p)) for p in x.profiles):
-                    self.checked[(x.name, x.default or x.profiles[0])] = True
+                elif x.name in turn_on and not any(self.checked.get((x.name, p)) for p in x.choices()):
+                    self.checked[(x.name, x.default or x.choices()[0])] = True
         for p in w.profiles:                    # profiles of one weapon are alternatives
             self.checked[(w.name, p)] = False
         self.checked[(w.name, prof)] = on

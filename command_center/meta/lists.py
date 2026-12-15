@@ -97,6 +97,7 @@ class Catalogue:
     datasheets: list[str] = field(default_factory=list)
     detachments: list[str] = field(default_factory=list)
     dispositions: list[str] = field(default_factory=list)
+    dp: dict[str, int] = field(default_factory=dict)            # a detachment's Detachment Points
 
 
 def catalogue(engine, view: str, dispositions=()) -> Catalogue:
@@ -105,4 +106,5 @@ def catalogue(engine, view: str, dispositions=()) -> Catalogue:
     faction = engine.faction(view)
     dets = [d.name for d in faction.detachments]
     disp = list(dispositions) or sorted({x for d in faction.detachments for x in d.force_dispositions})
-    return Catalogue(faction.name, [ds.name for ds in faction.datasheets], dets, disp)
+    return Catalogue(faction.name, [ds.name for ds in faction.datasheets], dets, disp,
+                     {d.name: d.dp for d in faction.detachments})

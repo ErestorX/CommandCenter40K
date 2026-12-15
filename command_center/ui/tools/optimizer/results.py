@@ -1,23 +1,29 @@
 """Results explorer for the Engagement Optimizer: army plan, matrix, rankings and a table, with filters and hideable
 data points. Every view reads the same ResultSet, so hiding or filtering applies everywhere.
-The matrix and rankings show one phase, or the total of both (Shooting + Fight)."""
+The matrix and rankings show one phase, or the total of both (Shooting + Fight).
+
+The army plan (analysis/planner.py) is made on a thread of its own when the window opens, and again on
+"Make the plan": it runs tests of its own (the second round, his turns), kept for the next plan."""
 from __future__ import annotations
 
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QSlider, QSplitter, QTabWidget, QTreeWidget, QTreeWidgetItem,
-                               QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QSlider, QSpinBox, QSplitter, QTabWidget, QTreeWidget,
+                               QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from command_center.analysis.army_plans import PlanEntry, PlanTarget, SavedPlan, units_of
-from command_center.analysis.assign import plan_army
+from command_center.lists.split import to_json
+from command_center.analysis.planner import Cancelled, PlanInputs, Planner, Settings, score
 from command_center.analysis.results import ATT_MODES, DEF_MODES, DIMS, METRICS, PHASE_VIEWS, TOTAL, Agg, ResultSet
-from command_center.analysis.sweep import TestRecord, to_csv
+from command_center.analysis.sweep import TestRecord, run_sweep, to_csv
 from command_center.ui.charts import INK_3, SLOTS, BarChart, BarItem, Heatmap, StemChart
 from command_center.ui.screen import screen_height
 from command_center.ui.theme import C
 from command_center.ui.widgets import Combo, Panel, Table, button, label
+from command_center.ui.worker import Task
 
 if TYPE_CHECKING:
     from command_center.ui.registry import Selection
@@ -26,8 +32,10 @@ if TYPE_CHECKING:
 PHASE_COLOR = {"Shooting": SLOTS[0], "Fight": SLOTS[1]}
 LEGEND = [("Shooting", SLOTS[0]), ("Fight", SLOTS[1])]
 MIXED = INK_3
-PLAN_DELAY = 250            # ms after the last change before the army plan is made again
 PLAN, MATRIX, INTO, FROM, TABLE = range(5)        # the tabs, in their order
+STATUS_TIP = ("Unanswered: none of your units does much to it, even buffed · Under-answered: not dealt with in "
+              "two rounds · Buff-dependent: dealt with only with stratagems · Fragile: only one of your units can "
+              "deal with it · Overcommitted: little value, much sent at it · Answered")
 FILTERS_WIDTH = 290         # the filters' panel, to begin with: its edge can be dragged
 
 
@@ -44,17 +52,29 @@ def _tab(margin: int = 8) -> tuple[QWidget, QVBoxLayout]:
 
 
 class ResultsWindow(QWidget):
-    def __init__(self, parent: "OptimizerWindow", records: list[TestRecord], selection: "Selection"):
+    def __init__(self, parent: "OptimizerWindow", records: list[TestRecord], selection: "Selection",
+                 splits: dict | None = None, inputs: PlanInputs | None = None):
+        """splits: the units split in the run the records come from, per role (index -> rule): saved with
+        the army plan, for the Field Holomap to split them too; inputs: what the army plan is made from
+        (None: no plan)."""
         super().__init__(parent, Qt.Window)             # a window of its own, above the Optimizer's
         self.setWindowTitle(f"Command Center 40K — Engagement Optimizer results ({len(records):,} tests)")
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setMinimumWidth(1100)
         screen_height(self, 1500, parent)
         self.rs = ResultSet(records)
+        self.all_records = records                  # with the variants the plan needs (TestRecord.implicit)
+        self.inputs = inputs
+        self.ctx, self.workers = parent.ctx, parent.workers
+        self.plan = None
+        self._planning = self._closing = False
+        self._plan_cache: dict = {}                 # the plan's own tests, kept for the next plan
         self.selection = selection
+        self.splits = {role: to_json(c) for role, c in (splits or {}).items() if c}
         self.plans = parent.ctx.army_plans          # the army plan is saved there for other windows
         saved = self.plans.get(selection.attacker.path, selection.defender.path)
-        self._saved = saved.settings if saved else {}   # reopening shows (and keeps) the saved plan
+        self._saved = saved.settings if saved else {}   # reopening starts from the saved plan's settings
+        self.settings = Settings.from_dict(self._saved)
         self.pair_selected: tuple[str, str] | None = None
         self._ready = False
         outer = QVBoxLayout(self)
@@ -122,6 +142,7 @@ class ResultsWindow(QWidget):
         self._fill_filters()
         self._ready = True
         self.refresh()
+        self.make_plan()
 
     # ------------------------------------------------------------------ settings
     @property
@@ -199,132 +220,276 @@ class ResultsWindow(QWidget):
             to_csv(self.rs.visible(), path)
 
     # ------------------------------------------------------------------ army plan tab
-    WEIGHT_STEP = 10        # the "Guide by" slider moves by this many percent
+    MU_STEP = 10            # the value slider moves by this many percent
 
     def _build_plan_tab(self):
         tab, col = _tab()
         self.nb.addTab(tab, "Army plan")
-        self.plan_title = label("", "h2")
-        col.addWidget(self.plan_title)
-        col.addWidget(label("Each attacker gets a 1st target (its priority) and a 2nd target (worth half), so that "
-                            "every defender is targeted at least once. Attackers sent at the same unit share it: "
-                            "what goes beyond its wounds counts for nothing. Uses the Phase, attacker tests and "
-                            "defender tests chosen above, and skips hidden or filtered-out tests.", "muted", wrap=True))
+        col.addWidget(label("Army plan: two battle rounds, from your turn", "h2"))
+        col.addWidget(label(
+            "Your turns: each unit gets a target to shoot and one to charge, and your stratagems are spent within "
+            "your CP, each once per phase, where they change the most. Every enemy unit is targeted first if you "
+            "have the units for it, then the value removed counts. Your opponent answers with his defensive "
+            "stratagems within his CP. Their turns: his units, as your turn left them, attack yours. Charges and "
+            "cover are weighed by their likelihood; the turns are played by UWUr, damage carried over. Uses the "
+            "tests that pass the filters and aren't hidden.", "muted", wrap=True))
         col.addSpacing(6)
-        bar = QHBoxLayout()
-        bar.setSpacing(8)
-        bar.addWidget(label("Guide by:  points removed per 100 pts"))
-        self.plan_slider = QSlider(Qt.Horizontal)              # one notch per step: it can only stand on a step
-        self.plan_slider.setRange(0, 100 // self.WEIGHT_STEP)
-        self.plan_slider.setPageStep(1)
-        self.plan_slider.setFixedWidth(260)
-        self.plan_slider.setValue(round(100 * self._saved.get("weight", 0.5) / self.WEIGHT_STEP))
-        self.plan_slider.valueChanged.connect(lambda _v: self._schedule_plan())
-        bar.addWidget(self.plan_slider)
-        bar.addWidget(label("share of the unit's wounds"))
-        self.weight_lbl = label("", "muted")
-        bar.addWidget(self.weight_lbl)
-        bar.addStretch(1)
-        col.addLayout(bar)
+        s = self.settings
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        row.addWidget(label("A unit's value:  its points"))
+        self.mu_slider = QSlider(Qt.Horizontal)                 # one notch per step: it can only stand on a step
+        self.mu_slider.setRange(0, 100 // self.MU_STEP)
+        self.mu_slider.setPageStep(1)
+        self.mu_slider.setFixedWidth(200)
+        self.mu_slider.setValue(round(100 * (1 - s.mu) / self.MU_STEP))
+        self.mu_slider.valueChanged.connect(lambda _v: self._settings_changed())
+        self.mu_slider.setToolTip("What a unit removes of the other army, weighted by the value of what it removes "
+                                  "(both armies' values made from each other), against its points")
+        row.addWidget(self.mu_slider)
+        row.addWidget(label("its value in this game"))
+        self.mu_lbl = label("", "muted")
+        row.addWidget(self.mu_lbl)
+        row.addStretch(1)
+        col.addLayout(row)
         col.addSpacing(4)
-        self.plan_summary = label("")
+
+        def spin(lo, hi, value, suffix="", tip=""):
+            sb = QSpinBox()
+            sb.setRange(lo, hi)
+            sb.setValue(value)
+            sb.setSuffix(suffix)
+            sb.setToolTip(tip)
+            sb.valueChanged.connect(lambda _v: self._settings_changed())
+            return sb
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(label("CP at the start"))
+        self.cp_start = spin(0, 20, s.cp_start, tip="Both sides' CP for fighting when the plan starts")
+        row.addWidget(self.cp_start)
+        row.addWidget(label("gained per round"))
+        self.cp_gain = spin(0, 10, s.cp_gain)
+        row.addWidget(self.cp_gain)
+        row.addWidget(label("spent elsewhere per round"))
+        self.cp_other = spin(0, 10, s.cp_other, tip="On mobility, actions...: not on the fight")
+        row.addWidget(self.cp_other)
+        row.addStretch(1)
+        col.addLayout(row)
+        col.addSpacing(4)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(label("Likelihood: charge"))
+        self.p_charge = spin(0, 100, round(100 * s.charged), "%", "A test that has charged: how often the charge is made")
+        row.addWidget(self.p_charge)
+        row.addWidget(label("cover"))
+        self.p_cover = spin(0, 100, round(100 * s.cover), "%", "A defender test in cover (not MONSTER / VEHICLE)")
+        row.addWidget(self.p_cover)
+        row.addWidget(label("cover (monster, vehicle)"))
+        self.p_cover_big = spin(0, 100, round(100 * s.cover_big), "%")
+        row.addWidget(self.p_cover_big)
+        row.addStretch(1)
+        col.addLayout(row)
+        col.addSpacing(6)
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.plan_btn = button("Make the plan", self.make_plan, "accent")
+        row.addWidget(self.plan_btn)
+        self.plan_status = label("", "muted", wrap=True)
+        row.addWidget(self.plan_status, 1)
+        col.addLayout(row)
+        self.plan_summary = label("", wrap=True)
         col.addWidget(self.plan_summary)
         col.addSpacing(4)
 
-        pw = QSplitter(Qt.Vertical)
-        col.addWidget(pw, 1)
-        top, tcol = _tab(0)
-        tcol.addWidget(label("By attacker", "muted"))
-        self.plan_atts = Table([("att", "Attacker"), ("t1", "1st target"), ("w1", "Wounds"), ("p1", "Pts/100"),
-                                ("t2", "2nd target"), ("w2", "Wounds"), ("p2", "Pts/100")],
-                               [-230, -230, 64, 64, -230, 64, 64], rows=6, selectable=False)
-        tcol.addWidget(self.plan_atts, 1)
-        pw.addWidget(top)
-        bottom, bcol = _tab(0)
-        bcol.addWidget(label("By defender (wounds: expected share of the unit's wounds removed by the attackers sent at it)",
-                             "muted"))
-        self.plan_defs = Table([("def", "Defender"), ("pts", "Pts"), ("by1", "1st target of"), ("w1", "Wounds"),
-                                ("by2", "2nd target of"), ("w2", "Wounds")], [-230, 50, -260, 64, -260, 64], rows=6,
-                               selectable=False)
-        bcol.addWidget(self.plan_defs, 1)
-        pw.addWidget(bottom)
-        self._plan_timer = QTimer(self)
-        self._plan_timer.setSingleShot(True)
-        self._plan_timer.timeout.connect(self._refresh_plan)
+        self.plan_tabs = QTabWidget()
+        col.addWidget(self.plan_tabs, 1)
+        def table(columns, widths):
+            t = Table([c[:2] for c in columns], widths, rows=8, selectable=False)
+            for i, c in enumerate(columns):
+                if len(c) > 2:
+                    t.headerItem().setToolTip(i, c[2])
+            return t
+        self.plan_turns = table([("turn", "Turn"), ("unit", "Unit"), ("shoot", "Shoots"),
+                                 ("fight", "Charges / fights"), ("strat", "Stratagems")], [140, -230, -230, -230, -200])
+        self.plan_tabs.addTab(self.plan_turns, "By turn")
+        self.plan_units = table([
+            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
+            ("status", "Status", STATUS_TIP),
+            ("answer", "Round 1", "What your first turn does to it: share removed and chance to destroy it, mixed"),
+            ("r1", "Gone R1", "The chance it is destroyed by the end of round 1"),
+            ("r2", "Gone R2", "... by the end of round 2"),
+            ("ideal", "Best alone", "The most any one of your units does to it alone, stratagems bought"),
+            ("nobuy", "No CP", "What your first turn does to it with no stratagem"),
+            ("red", "Answers", "How many of your units deal with it alone (half of it, at least)"),
+            ("profile", "Profile")],
+            [-220, 44, 52, 128, 64, 66, 66, 76, 56, 64, -200])
+        self.plan_tabs.addTab(self.plan_units, "Their units")
+        self.plan_profiles = table([("profile", "Profile"), ("units", "Units"),
+                                    ("best", "Best alone", "The most any one of your units does to one of them"),
+                                    ("gone", "Gone", "The best chance one of them is destroyed by the end"),
+                                    ("status", "Statuses")], [-240, -320, 84, 60, -200])
+        self.plan_tabs.addTab(self.plan_profiles, "Profiles")
+        self.plan_mine = table([
+            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
+            ("does", "In the plan", "The value your first turn loses without it"),
+            ("best", "Alone, at best", "The most value it removes alone, on its best target"),
+            ("regret", "Regret", "Alone at best, less what it does in the plan: sent to cover a gap"),
+            ("edge", "Edge", "On its main target: how much more it does than your next best unit")],
+            [-240, 46, 56, 90, 110, 70, 70])
+        self.plan_tabs.addTab(self.plan_mine, "Your units")
+        self._show_mu()
 
-    @property
-    def weight(self) -> int:
-        """The "Guide by" slider's position: the percentage given to the share of the unit's wounds."""
-        return self.plan_slider.value() * self.WEIGHT_STEP
+    def _show_mu(self):
+        self.mu_lbl.setText(f"{round(100 * self.read_settings().mu)}% points")
 
-    def _schedule_plan(self):
-        self.weight_lbl.setText(self._weight_text())
-        self._plan_timer.start(PLAN_DELAY)
+    def read_settings(self) -> Settings:
+        return Settings(mu=1 - self.mu_slider.value() * self.MU_STEP / 100, cp_start=self.cp_start.value(),
+                        cp_gain=self.cp_gain.value(), cp_other=self.cp_other.value(),
+                        charged=self.p_charge.value() / 100, cover=self.p_cover.value() / 100,
+                        cover_big=self.p_cover_big.value() / 100)
 
-    def _weight_text(self) -> str:
-        return f"{self.weight}% wounds · {100 - self.weight}% points"
+    def _settings_changed(self):
+        self._show_mu()
+        if self.plan:
+            self.plan_status.setText("The settings changed: make the plan again to use them.")
 
-    def _refresh_plan(self):
-        self._plan_timer.stop()
-        self.weight_lbl.setText(self._weight_text())
+    def _visible_key(self) -> tuple:
+        return tuple(sorted(r.id for r in self.rs.visible()))
+
+    def make_plan(self):
+        """Make the army plan on a thread of its own (it runs tests of its own: the second round, his turns)."""
+        if self._planning or not self.inputs:
+            if not self.inputs:
+                self.plan_status.setText("No army plan for these results: run the tests again.")
+            return
         vis = self.rs.visible()
-        atts = list(dict.fromkeys(r.attacker for r in vis))
-        defs = list(dict.fromkeys(r.defender for r in vis))
-        def_pts = {r.defender: r.def_points for r in vis}
-        frac, ppp = {}, {}
-        for (a, d), recs in self.rs.by_pair(vis).items():
-            f = self.rs.pair(a, d, "frac_wounds", self.am, self.dm, recs, self.phase)
-            p = self.rs.pair(a, d, "pts_per_100", self.am, self.dm, recs, self.phase)
-            if f and p:
-                frac[a, d], ppp[a, d] = f.value, p.value
-        plan = plan_army(atts, defs, frac, ppp, self.weight / 100)
-        self._save_plan(plan, frac, ppp)
-        self.plan_title.setText(f"Army plan: {self.phase_view.currentText()}, {self.att_mode.currentText().lower()}, "
-                                f"{self.def_mode.currentText().lower()}")
-        n_def = len(defs)
-        if not atts or not defs:
-            summary = "Nothing to plan: all tests are filtered out or hidden."
-        elif plan.uncovered:
-            summary = (f"{len(plan.uncovered)} of {n_def} defenders left out: {len(atts)} attackers x 2 targets "
-                       f"can't reach them all ({', '.join(plan.uncovered)}).")
-        else:
-            summary = f"All {n_def} defenders are targeted by the {len(atts)} attackers."
-        self.plan_summary.setText(summary)
+        mine = {a for a in (r.attacker for r in vis)}
+        his = {d for d in (r.defender for r in vis)}
+        if not mine or not his:
+            self.plan_status.setText("Nothing to plan: all tests are filtered out or hidden.")
+            return
+        inp = replace(self.inputs, mine={u: p for u, p in self.inputs.mine.items() if u in mine},
+                      his={u: p for u, p in self.inputs.his.items() if u in his},
+                      reverse_atts=[a for a in self.inputs.reverse_atts if a.name in his],
+                      reverse_defs=[d for d in self.inputs.reverse_defs if d.name in mine])
+        allowed = ({(r.attacker, r.phase, r.att_key) for r in vis}, {(r.defender, r.phase, r.def_key) for r in vis})
+        settings = self.read_settings()
+        ctx, workers, records, cache = self.ctx, self.workers, self.all_records, self._plan_cache
+        self._planning = True
+        self._plan_for = self._visible_key()
+        self.plan_btn.setEnabled(False)
+        self.plan_status.setText("Planning…")
+        task = Task(lambda: None)
 
-        pct = lambda v: f"{v:.0%}"
-        t = self.plan_atts
-        t.clear_rows()
-        first: dict[str, list[str]] = {d: [] for d in defs}
-        second: dict[str, list[str]] = {d: [] for d in defs}
-        for s in plan.assignments:
-            row = [s.attacker]
-            for d, into in ((s.primary, first), (s.secondary, second)):
-                if d is None:
-                    row += ["–", "", ""]
-                else:
-                    row += [d, pct(frac[s.attacker, d]), f"{ppp[s.attacker, d]:.1f}"]
-                    into[d].append(s.attacker)
-            t.add_row(row)
-        t = self.plan_defs
-        t.clear_rows()
-        for d in sorted(defs, key=lambda d: -def_pts[d]):
-            w1 = sum(frac[a, d] for a in first[d])
-            w2 = sum(frac[a, d] for a in second[d])
-            # no attacker sent at it: muted; more than its wounds from its 1st attackers: a warning
-            color = C["muted"] if not first[d] and not second[d] else (C["warn"] if w1 > 1 else None)
-            t.add_row((d, def_pts[d], ", ".join(first[d]) or "–", pct(w1) if first[d] else "",
-                       ", ".join(second[d]) or "–", pct(w2) if second[d] else ""), color=color)
+        def run_cases(cases):
+            if workers > 1:
+                return run_sweep(cases, inp.trials, workers, cancelled=lambda: self._closing)
+            with ctx.sim_lock:
+                return run_sweep(cases, inp.trials, 1, cancelled=lambda: self._closing, engine=ctx.sim_engine)
 
-    def _save_plan(self, plan, frac: dict, ppp: dict):
-        """Keep the plan of this pair of lists up to date in the shared store (and on disk)."""
-        def target(a, d):
-            return PlanTarget(d, units_of(d), round(frac[a, d], 4), round(ppp[a, d], 2)) if d else None
-        entries = [PlanEntry(s.attacker, units_of(s.attacker), target(s.attacker, s.primary),
-                             target(s.attacker, s.secondary)) for s in plan.assignments]
+        def run_sequence(defender, attacks, trials, seed):
+            with ctx.sim_lock:
+                return ctx.sim_engine.sequence(defender, attacks, trials, seed)
+
+        def profile(side):
+            from uwur.api import Side
+            with ctx.sim_lock:
+                return ctx.sim_engine.profile(Side.from_dict(side))
+
+        def work():         # another thread: the window only hears of it through the task's signals
+            planner = Planner(inp, records, settings, run_cases, run_sequence, profile,
+                              progress=task.step.emit, cancelled=lambda: self._closing, cache=cache, allowed=allowed)
+            return planner.run()
+        task.work = work
+        task.step.connect(self._plan_progress)
+        task.done.connect(self._planned)
+        task.begin()
+
+    def _plan_progress(self, text):
+        self.plan_status.setText(f"Planning… {text}")
+
+    def _planned(self, plan, error):
+        self._planning = False
+        self.plan_btn.setEnabled(True)
+        if error:
+            if not isinstance(error, Cancelled):
+                self.plan_status.setText(f"The plan failed: {error}")
+            return
+        self.plan = plan
+        self.settings = plan.settings
+        self.plan_status.setText("Some sequences failed (estimated instead): " + "; ".join(plan.errors[:3])
+                                 if plan.errors else "")
+        self._show_plan()
+        self._save_plan(plan)
+
+    def _show_plan(self):
+        plan = self.plan
+        if not plan:
+            return
+        rep = plan.report
+        cp = " + ".join(str(c) for c in rep["cp"])
+        their_cp = " + ".join(str(c) for c in rep["enemy_cp"])
+        gaps = [p["profile"] for p in rep["profiles"] if p["gap"]]
+        self.plan_summary.setText(
+            f"Value removed {rep['removed']:.0f} · value lost {rep['lost']:.0f} (two rounds) · your CP {cp} · "
+            f"his CP answering {their_cp}" + (f"\nProfiles left poorly dealt with: {'; '.join(gaps)}" if gaps else ""))
+        pct = lambda v: f"{v:.0%}"                      # noqa: E731
+        t = self.plan_turns
+        t.clear_rows()
+        for turn in plan.turns:
+            name = f"Round {turn.round} · {'yours' if turn.side == 'ours' else 'theirs'}"
+            units = dict.fromkeys(u for u, _ in turn.choice)
+            for u in units:
+                shoot, fight = turn.choice.get((u, "shooting")), turn.choice.get((u, "fight"))
+                strats = [f"{x} ({o.phase})" for o in (shoot, fight) if o for x in o.strats]
+                t.add_row((name, u, shoot.target if shoot else "–", fight.target if fight else "–", ", ".join(strats)),
+                          color=None if turn.side == "ours" else C["muted"])
+            for (d, ph), rr in sorted(turn.response.items()):
+                t.add_row((f"Round {turn.round} · answer", d, "", "", f"{', '.join(rr)} ({ph})"), color=C["warn"])
+        t = self.plan_units
+        t.clear_rows()
+        bad = {"Unanswered", "Under-answered"}
+        for u in sorted(rep["units"], key=lambda u: -u["value"]):
+            gone = u["gone"] + [0.0] * (2 - len(u["gone"]))
+            t.add_row((u["unit"], u["points"], f"{u['value']:.0f}", u["status"], pct(u["answer"]), pct(gone[0]),
+                       pct(gone[1]), pct(u["ideal"]), pct(u["without_buys"]), u["redundancy"], u["profile"]),
+                      color=C["warn"] if u["status"] in bad else (C["muted"] if u["status"] == "Answered" else None))
+        t = self.plan_profiles
+        t.clear_rows()
+        for p in rep["profiles"]:
+            t.add_row((p["profile"], ", ".join(p["units"]), pct(p["best"]), pct(p["gone"]), ", ".join(p["statuses"])),
+                      color=C["warn"] if p["gap"] else None)
+        t = self.plan_mine
+        t.clear_rows()
+        for m in sorted(rep["mine"], key=lambda m: -m["contribution"]):
+            t.add_row((m["unit"], m["points"], f"{m['value']:.0f}", f"{m['contribution']:.0f}", f"{m['best']:.0f}",
+                       f"{m['regret']:.0f}", "" if m["edge"] is None else f"{m['edge']:+.0%}"))
+
+    def _save_plan(self, plan):
+        """Keep the plan of this pair of lists up to date in the shared store (and on disk): each unit's 1st and
+        2nd target are its first turn's, the most valuable first."""
+        t1 = next((t for t in plan.turns if t.side == "ours"), None)
+        entries, targeted = [], set()
+        att_pts, def_pts = self.inputs.mine, self.inputs.his
+        for u in plan.values_mine:
+            opts = [o for (a, _), o in (t1.choice.items() if t1 else []) if a == u and o]
+            ranked = sorted(opts, key=lambda o: -t1.targets[o.target].value * score(
+                plan.settings.lam, *t1.targets[o.target].outcome([o.dist(())])))
+            names = list(dict.fromkeys(o.target for o in ranked))[:2]
+            targeted |= set(names)
+
+            def target(d):
+                share, _ = t1.targets[d].outcome([o.dist(()) for o in opts if o.target == d])
+                return PlanTarget(d, units_of(d), round(share, 4),
+                                  round(share * def_pts.get(d, 0) * 100 / max(1, att_pts.get(u, 0)), 2))
+            entries.append(PlanEntry(u, units_of(u), *[target(d) for d in names], *[None] * (2 - len(names))))
         self.plans.put(SavedPlan(
-            self.selection.attacker.path.name, self.selection.defender.path.name, entries, list(plan.uncovered),
-            {"phase": self.phase, "attacker_tests": self.am, "defender_tests": self.dm,
-             "weight": round(self.weight / 100, 3)}))
+            self.selection.attacker.path.name, self.selection.defender.path.name, entries,
+            [d for d in plan.values_his if d not in targeted], plan.settings.to_dict(), splits=self.splits))
+
+    def closeEvent(self, event):
+        self._closing = True                # a plan under way stops at its next step
+        super().closeEvent(event)
 
     # ------------------------------------------------------------------ matrix tab
     def _build_matrix_tab(self):
@@ -607,10 +772,9 @@ class ResultsWindow(QWidget):
                                + (f" · {n_hidden:,} hidden" if n_hidden else ""))
         self.unhide_btn.setEnabled(bool(n_hidden))
         tab = self.nb.currentIndex()
-        if tab == PLAN:
-            self._refresh_plan()
-        else:
-            self._schedule_plan()           # keep the saved army plan up to date, whatever is on show
+        if tab == PLAN and self.plan and not self._planning and self._plan_for != self._visible_key():
+            self.plan_status.setText("Tests were hidden or filtered since this plan: make the plan again to use "
+                                     "only those left.")
         if tab == MATRIX:
             self._refresh_matrix()
         elif tab == INTO:

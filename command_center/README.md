@@ -132,6 +132,7 @@ command_center/
                           lists/<name>.json; loaded offline, fetched again on demand
     library.py            the lists folder: a new list's name, a list deleted; which lists are the
                           demonstration ones (DEMO_LISTS)
+    split.py              split units: a list as the windows show it, its chosen units split in two (UWUr)
   deploy/                 Field Holomap back end (no UI)
     bases.py              base sizes (inches; estimated when the data has none), unit footprints
     roster.py             an army as it stands on the table, built by UWUr: unit + attached characters, footprint
@@ -151,9 +152,11 @@ command_center/
     archetypes.py         the lists grouped by detachment and units; the two most successful, summed up
   analysis/               Engagement Optimizer back end (no UI)
     plan.py               per-unit test plans (selections among UWUr's options), saved to user_data/test_plans.json
-    sweep.py              build every test, run them as UWUr duels in parallel worker processes
+    sweep.py              build every test (and the variants the plan needs), run them as UWUr duels in
+                          parallel worker processes
     results.py            filtering, hiding and aggregation (best / average / worst, phase totals)
-    assign.py             army plan: a 1st and 2nd target for every attacker
+    planner.py            army plan: two battle rounds, targets and stratagems per turn, the opponent's
+                          answer, units' values, what is left poorly dealt with
     army_plans.py         saved army plans, one per pair of lists, shared with other windows
   ui/
     app.py                the Qt application, the launcher's window, opens tools
@@ -171,6 +174,7 @@ command_center/
     charts.py             painted heatmap, bar chart and stem chart with tooltips
     richtext.py           HTML -> text, in a pane (RichTextView) or a window (RichTextWindow); banners, bars, boxes, cards
     options.py            what UWUr offers a side in a matchup, as tick boxes (Auspex, Optimizer tests)
+    split_dialog.py       Split Units: the dialog choosing a list's units to split (Auspex, Optimizer)
     views/rules.py        UWUr's army-rules and unit-abilities windows; write_* for any pane (reusable)
     views/scoresheet.py   score sheet parts: two players face to face, the rows of a primary mission
     views/board.py        a battlefield layout drawn as a scene, scaled by its view
@@ -239,6 +243,9 @@ per section (`widgets.TickGrid`, laid out again on resize): the Optimizer's test
 
 The attacker's weapons are `engine.weapons`' for the phase (a [CLOSE-QUARTERS] weapon is off by
 default while the unit isn't engaged and has others); one profile of a weapon fires at a time.
+Hunter profiles (04.01.03) are not offered (`WeaponChoice.choices()`): the weapon goes to UWUr by
+its name and UWUr uses its Hunter profile against the units it can target (a tooltip says which).
+A Hunter profile an earlier version saved as firing in a test plan fires the weapon (`weapon_on`).
 They fire in the order of the attacker's table (drag to reorder, "Reset order" for UWUr's
 order): each one's damage is allocated before the next one's. The defender's models are rows
 for wound allocation (`army_panel.model_rows`: identical models together, each CHARACTER alone);
@@ -290,10 +297,16 @@ that Estimate hasn't been made.
 ## Faction Review
 
 Opens without any list, its button next to the Disposition Cogitator's (`needs_armies=False`,
-`order=6`). A faction (`engine.factions()`, a family and its views) is shown in three tabs. Rules &
-detachments and Datasheets list on the left what `views/rules.py` writes on the right
+`order=6`). A faction (`engine.factions()`, a family and its views) is shown in two tabs, with the
+meta analysis beside them in the right third (a splitter, 2:1). Rules & detachments and Datasheets
+list on the left what `views/rules.py` writes on the right
 (`write_army_rules`, `write_detachment`, `write_datasheet`) in a `RichTextView`, the find bar of
-the rules windows included. A datasheet is laid out as Wahapedia's (`datasheet_html`): a banner,
+the rules windows included. The datasheets are listed under category headings (`window.by_category`:
+the first of Epic Hero, Character, Battleline, Dedicated Transport, Fortification, Infantry, Beast,
+Swarm, Mounted, Monster, Vehicle a datasheet's keywords name, shown in the order Epic Hero, Characters,
+Battleline, Infantry, Beast, Swarm, Mounted, Monster, Vehicle, Dedicated Transport, Fortifications,
+then Other), each category's cheapest first (its cheapest unit size), then by name; a heading row has
+no key and can't be selected. A datasheet is laid out as Wahapedia's (`datasheet_html`): a banner,
 the characteristics in boxes (one line per profile its models share, names and base sizes on the
 right), then two bordered columns (weapon tables with their abilities in brackets, wargear options
 with their choices | abilities, composition, unit costs), the keywords' bars, and Leader / Led by /
@@ -318,6 +331,11 @@ choice, times its win rate smoothed towards the faction's (`SMOOTHING` = 10 game
 faction's rate added) over the faction's. Unsmoothed, it is the share of the faction's wins the
 lists with it earned. A draw counts half; choices in fewer than `FEW_LISTS` lists are dimmed; the
 sample's win rate has its 95% margin, and under `RELEVANT_LISTS` (30) lists the summary says so.
+Detachments and Force Dispositions are drawn as `charts.RateChart`s (a row each, most successful
+first: the pick rate as a wide bar, the win rate as played as a thin bar over it, a dashed line at
+the faction's win rate; the numbers in the tooltip). `metric.combinations` gives the five most played
+detachment combinations whose Detachment Points (`Catalogue.dp`, UWUr's `Detachment.dp`) add up to
+`ARMY_DP` (3), a lone 3 DP detachment included; their popularity is over every list.
 Archetypes (`archetypes.py`): lists from the best record down join the group of their detachments
 whose core (units in half its lists) is most like theirs (Jaccard similarity of datasheet sets,
 0.5 at least), or start one; a group's success is reckoned as a choice's; the two best groups of
@@ -346,6 +364,13 @@ there is one): an attacker with {nothing: both phases} and
 {remained stationary, Command Re-Roll: Shooting} against a defender with {nothing} and {in cover}
 makes 3 x 2 = 6 tests. Plans are saved per list file, side and unit.
 
+Each unit also gets the variants the army plan weighs its tests with (`sweep.variants`): a test's
+**floor** (its stratagems left out: no CP spent) and its **twin** without a board state that may not
+happen (an attacker's *charged*, a defender's *in cover*). They are run with the rest (the count
+includes them) but are `TestRecord.implicit`: the results' views leave them out (`ResultSet.implicit`).
+Every test keeps its whole distributions (`wounds_dist`, `kills_dist`) and its key, stratagems and
+flags, and is played in the attacker's turn (`Conditions.turn`).
+
 The window opens without counting the tests first: a test keeps, in each phase, only what that
 phase offers, which takes what UWUr offers each included unit against every unit of the other
 list (hundreds of `engine.options` for two full lists with saved tests). That is asked on a
@@ -358,15 +383,45 @@ own best / average / worst attacker test) is added up, capped at the whole defen
 unit; the chance to destroy the unit becomes "destroyed in either phase". Phases are
 simulated separately, so a total doesn't account for Shooting casualties before the Fight.
 
-- **Army plan** - gives every attacker a 1st target (its priority) and a 2nd target
-  (worth half) so that every defender is targeted at least once, guided by a mix of
-  share of the unit's wounds and points removed per 100 pts (slider). Attackers sent
-  at the same unit share it: damage beyond its wounds counts for nothing. The plan is
-  saved automatically, one per pair of lists (attacker list, defender list), and kept
-  up to date as settings, filters or hidden tests change (user_data/army_plans.json);
-  reopening the results restores it. Other windows read it through `ctx.army_plans`:
-  `get(attacker_list, defender_list)`, then `targets_of(unit)` / `attackers_of(unit)`
-  (any unit of a group finds it), and `subscribe(callback)` to hear about changes.
+- **Army plan** (`analysis/planner.py`, the study and its decisions in `docs/optimizer-rework.md`) -
+  two battle rounds from our turn: ours, theirs, ours, theirs.
+  - *Our turns* (`TurnSolver`): each unit gets a slot per phase it has tests in (a target to shoot,
+    one to charge). An option is a target and a set of stratagems bought; its attack is the unit's
+    best test with them against the defender's best free choice (`TurnData.options`), with *charged*
+    and *in cover* weighed by their likelihood against their twins (`Settings.charged`, `cover`,
+    `cover_big` for MONSTER / VEHICLE units, read from `engine.profile`). The attacks into a unit are
+    convolved (models slain; wounds for a single model). Value removed = value × (λ · share +
+    (1 − λ) · P(destroyed)). Coverage first, then value; each stratagem once per phase, within the
+    CP (`Settings.cp_start`, `cp_gain`, `cp_other` per battle round; costs from the lists' stratagems).
+    The opponent answers each candidate plan with his defensive stratagems (tests of his with
+    stratagems), greedily by value taken away per CP, once per phase, within his CP. Search: greedy
+    starts (coverage first, value first), then local search (change a slot, swap two targets).
+  - *Playing a turn* (`Planner._play`): the plan's attacks into each unit are played by
+    `engine.sequence` (damage carried over), the likely charges and cover as separate sequences,
+    weighed (`MAX_COMBOS`). The unit's chance to be gone and its most likely surviving `UnitState`
+    start the next turn.
+  - *Their turns*: their units (tests with nothing selected, charged in the Fight phase:
+    `OptimizerWindow.reverse_specs`), as our turn left them, attack ours where they remove the most
+    value; no stratagems either way. Round 2's tests (ours, theirs) are run again with the units'
+    states (`Planner.run_cases`, cached: planning again reuses them).
+  - *Values* (`unit_values`): what each unit removes of the other army in a round (floors, both ways),
+    weighted by the value of what it removes, solved as a damped fixed point:
+    `mine = μ · points + (1 − μ) · k · A · his` (and the other way), each army's total kept at its
+    points. μ is the "points ↔ value in this game" slider.
+  - *CP for round 2*: round 1 may keep one CP for round 2 when it is worth more there (twice at most).
+  - *Report* (`Planner.report`): per enemy unit its status (unanswered, under-answered,
+    buff-dependent, fragile, overcommitted, answered), round 1's answer with and without stratagems,
+    the best any one unit does to it alone, how many units answer it alone, the chance it is gone by
+    each round; the enemy units grouped by profile (`profile_label`, from `engine.profile`), the gaps
+    first; per unit of ours its value, what the plan loses without it, its best alone, regret, edge.
+  - The plan is made on a thread of its own when the results open, and again on **Make the plan**
+    (settings changed, tests hidden). It is saved, one per pair of lists (attacker list, defender list,
+    user_data/army_plans.json): each unit's 1st and 2nd target are its first turn's, the most valuable
+    first, and the settings. Other windows read it through `ctx.army_plans`:
+    `get(attacker_list, defender_list)`, then `targets_of(unit)` / `attackers_of(unit)` (any unit of a
+    group finds it), and `subscribe(callback)` to hear about changes.
+  - Not modelled: our units fighting back in their turn, their offensive stratagems, our defensive
+    ones, whether a charge can reach (beyond its likelihood).
 - **Matrix** - attackers x defenders heatmap; click a cell for every test behind it,
   right-click to hide the pairing.
 - **Best attackers into... / Best targets for...** - ranked stems, lined up on a horizontal
@@ -567,6 +622,24 @@ so a list loads offline and the same way every time; the launcher's **Update** f
 from its link (`store.refetch`, over its file). The launcher's preview adds UWUr's checks
 (`Engine.validate`: points, detachments, eligibility). A unit of the list (with what is attached
 to it) is a `uwur.api.Side` in a matchup: `army.side(i)`.
+
+Split units (`lists/split.py`): UWUr offers the splits of the Declare Battle Formations step
+(`Engine.split_options`: a unit's own rule, such as Combat Squads, or a TRANSPORT of the list, one
+unit per copy) and makes the split list (`Engine.split(army, {index: rule})`: each chosen unit
+replaced in place by "X (1/2)" / "X (2/2)", points shared by model count, `UnitSpec.split` marking
+them). `split_list(engine, saved, choices)` is the `SavedList` the windows show: the same file and
+link, the split units' labels; choices UWUr no longer offers are dropped, none means the list itself.
+The choices are indices in the list as saved. The **Split Units** button (`ui/split_dialog.py`: a
+tick box per unit with one option, a choice of rule or none with several; transports say how many
+the list has; choices a transport can't cover are refused) sits next to the army's eye in the Auspex
+and the Optimizer. The Auspex keeps its choice per side for the window's life (it goes with its list
+on a swap; the side's panel is made again, its first unit selected). The Optimizer saves it in the
+test plans' file (`PlanStore.splits` / `set_splits`, the `__splits__` entry, keyed by list file and
+role); tests stay keyed by unit label, so each half has its own. A run's splits go with its results
+into the army plan (`SavedPlan.splits`, `splits_of(role)`), and the Field Holomap builds its rosters
+from the lists split as that plan's run had them (none without a plan). A saved game keeps the splits
+its units were placed with: another split, and its units are not put back (their rows are other
+units).
 
 ## Engine rules
 

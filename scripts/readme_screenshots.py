@@ -99,9 +99,12 @@ def main(out: Path, only: set[str]) -> None:
     win.left.load_test(len(win.left.plan(deff).tests) - 1)
     shot("engagement-optimizer", win)
     if not only or only & {"optimizer-army-plan", "optimizer-matrix"}:
+        pump(until=lambda: not win._counting)                  # the tests counted: Cogitate can run
         win.run()
         pump(until=lambda: bool(win.result_windows))
         res = win.result_windows[-1]
+        pump(until=lambda: res.plan is not None)                # the army plan: made on a thread of its own
+        res.plan_tabs.setCurrentIndex(1)                        # their units: how each is dealt with
         for tab, name in ((0, "optimizer-army-plan"), (1, "optimizer-matrix")):
             res.nb.setCurrentIndex(tab)
             if tab == 1:

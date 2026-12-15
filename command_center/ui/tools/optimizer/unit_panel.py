@@ -10,11 +10,12 @@ from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
 from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, type_picked,
-                                          weapon_key,
+                                          hunter_hint, weapon_key,
                                           weapon_on)
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
+from command_center.ui.split_dialog import split_button
 from command_center.ui.theme import C
 from command_center.ui.tools.auspex.army_panel import ArmyPanel
 from command_center.ui.views.rules import show_list_rules, show_unit_rules
@@ -48,6 +49,8 @@ class UnitPlanPanel(Panel):
         head.addWidget(label(sub, "muted", wrap=True), 1)
         head.addWidget(EyeButton(lambda: show_list_rules(self.win, self.engine, self.army),
                                  "Army rules, detachments and stratagems"), 0, Qt.AlignTop)
+        self.split_btn = split_button(army, lambda: self.win.split_units(self))
+        head.addWidget(self.split_btn, 0, Qt.AlignTop)
         col.addLayout(head)
         col.addSpacing(4)
 
@@ -196,8 +199,9 @@ class UnitPlanPanel(Panel):
 
     # ------------------------------------------------------------------ weapons (attacker)
     def weapon_rows(self) -> list[tuple[str, object, str]]:
-        """(phase, uwur WeaponChoice, profile) per row: shooting first."""
-        return [(ph, w, p) for ph in PHASES for w in self.win.weapons(self.army, self.index, ph) for p in w.profiles]
+        """(phase, uwur WeaponChoice, profile) per row: shooting first. The profiles to choose from only (not
+        the Hunter ones: UWUr uses them against the units they can target)."""
+        return [(ph, w, p) for ph in PHASES for w in self.win.weapons(self.army, self.index, ph) for p in w.choices()]
 
     def _profile(self, built, weapon: str, profile: str):
         for m in built.unit.models:
@@ -215,10 +219,12 @@ class UnitPlanPanel(Panel):
             p = self._profile(built, w.name, prof)
             if p is None:
                 continue
-            t.add_row((ON if on else "", "Shoot" if ph == "shooting" else "Fight", w.count, prof,
-                       "Melee" if p.range is None else f'{p.range}"', str(p.A), f"{p.skill}+" if p.skill else "N/A",
-                       p.S, str(p.AP), str(p.D), ", ".join(ability_label(a) for a in p.abilities)),
-                      key=i, color=None if on else C["dim"])
+            item = t.add_row((ON if on else "", "Shoot" if ph == "shooting" else "Fight", w.count, prof,
+                              "Melee" if p.range is None else f'{p.range}"', str(p.A),
+                              f"{p.skill}+" if p.skill else "N/A", p.S, str(p.AP), str(p.D),
+                              ", ".join(ability_label(a) for a in p.abilities)), key=i, color=None if on else C["dim"])
+            if w.hunter:
+                item.setToolTip(3, hunter_hint(w))
 
     def toggle_weapon(self, row: int):
         """Include or exclude the weapon on a row of the table (its other profiles go off)."""
@@ -234,9 +240,9 @@ class UnitPlanPanel(Panel):
                 if x.name in turn_off:
                     for p in x.profiles:
                         plan.weapons[weapon_key(ph, x.name, p)] = False
-                elif x.name in turn_on and not any(weapon_on(plan, ph, x, p) for p in x.profiles):
-                    plan.weapons[weapon_key(ph, x.name, x.default or x.profiles[0])] = True
-        for p in w.profiles:
+                elif x.name in turn_on and not any(weapon_on(plan, ph, x, p) for p in x.choices()):
+                    plan.weapons[weapon_key(ph, x.name, x.default or x.choices()[0])] = True
+        for p in w.profiles:                    # its Hunter profiles too (saved as firing by earlier versions)
             plan.weapons[weapon_key(ph, w.name, p)] = False
         plan.weapons[weapon_key(ph, w.name, prof)] = on
         self._refresh_weapons()
