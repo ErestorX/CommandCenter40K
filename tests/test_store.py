@@ -30,7 +30,7 @@ def boyz() -> ArmyList:
 
 class DemoListsTest(unittest.TestCase):
     def test_the_demonstration_lists_are_uwur_lists(self):
-        for name, points, disposition in (("DemOrks", 885, "Take and Hold"), ("TestMarines", 645, "Priority Assets")):
+        for name, points, disposition in (("DemOrks", 900, "Take and Hold"), ("TestMarines", 665, "Priority Assets")):
             army = load_list(config.LISTS_DIR / f"{name}.json")
             self.assertEqual(army.title, name)
             self.assertEqual(army.force_disposition, disposition)

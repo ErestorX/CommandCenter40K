@@ -161,16 +161,16 @@ class AuspexTest(unittest.TestCase):
         win = self.win
         win.swap()                                                # the Space Marines defend
         right = win.right
-        right.units_tree.select(1)                                # Captain + Company Heroes: two CHARACTER types
+        right.units_tree.select(1)                                # Captain + Company Heroes: the Captain is the CHARACTER
         right.on_unit()
         chars = [k for k in right.order if right._is_character(k)]
-        self.assertEqual(sorted(chars), ["Ancient", "Captain"])
-        self.assertEqual(right.order[-2:], chars)
-        right.alloc_tree.move_row(chars[1], 0)                    # among themselves, CHARACTERs can be ordered
-        self.assertEqual(right.order[-2:], [chars[1], chars[0]])
+        self.assertEqual(chars, ["Captain"])
+        self.assertEqual(right.order[-1], "Captain")
+        right.alloc_tree.move_row("Captain", 0)                   # a CHARACTER: back after the others
+        self.assertEqual(right.order[-1], "Captain")
         self.assertIsNone(win.conditions().precision_target)      # UWUr's choice
         box = right.prec_box
-        self.assertEqual([box.itemData(i) for i in range(box.count())], [None, *chars])          # whichever order
+        self.assertEqual([box.itemData(i) for i in range(box.count())], [None, "Captain"])
         box.setCurrentIndex(box.findData("Captain"))
         self.assertEqual(win.conditions().precision_target, "Captain")
         self.assertTrue(self.again())

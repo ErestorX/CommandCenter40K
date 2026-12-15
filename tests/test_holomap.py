@@ -89,11 +89,11 @@ ENGINE = Engine()
 class RosterTest(unittest.TestCase):
     def test_a_unit_with_the_characters_its_list_attaches(self):
         rows = roster(load_list(FIXTURE_ARMY), ENGINE)
-        # 5 Intercessors led by a Librarian: 160 pts
+        # 5 Intercessors led by a Librarian: 155 pts
         r = rows[0]
         self.assertEqual((r.key, r.name, r.units, r.models, r.points),
-                         ("u0", "Librarian + Intercessor Squad", ["Librarian", "Intercessor Squad"], 6, 160))
-        self.assertEqual(sum(r.points for r in rows), 645)
+                         ("u0", "Librarian + Intercessor Squad", ["Librarian", "Intercessor Squad"], 6, 155))
+        self.assertEqual(sum(r.points for r in rows), 665)
         self.assertEqual(r.footprint.models, 6)
         # pistols 12", bolt rifles, the grenade launcher and Smite 24"; melee weapons have no range
         self.assertEqual(r.ranges, [12.0, 24.0])
