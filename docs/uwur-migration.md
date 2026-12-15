@@ -65,8 +65,8 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
 
 ## Since
 
-- **UWUr is installed from GitHub** (`uwur @ git+https://github.com/ErestorX/UWUr.git` in
-  requirements.txt), with the app's changes in it. Its database is published **encrypted**: the
+- **UWUr is installed from GitHub** (`uwur @ git+https://github.com/ErestorX/UWUr.git@<commit>` in
+  requirements.txt, pinned to the commit the app is tested with), with the app's changes in it. Its database is published **encrypted**: the
   app's users bring the key (the key window at start-up, `command_center/uwur_key.py`), and the
   release workflow has it as the secret `UWUR_KEY` (tests, starting the built app). The packaged
   app carries the encrypted database as published (`--collect-data uwur`); a local build of it

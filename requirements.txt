@@ -1,5 +1,6 @@
 numpy>=1.26
 PySide6-Essentials>=6.8
 # UWUr, the rules engine: its database is encrypted, and opens with a key from $UWUR_KEY, the file
-# named by $UWUR_KEY_FILE, or ~/uwur.key (see command_center/README.md)
-uwur @ git+https://github.com/ErestorX/UWUr.git
+# named by $UWUR_KEY_FILE, or ~/uwur.key (see command_center/README.md). Pinned to the commit the app is
+# tested with (UWUr 0.11.0)
+uwur @ git+https://github.com/ErestorX/UWUr.git@88b8afe43b7302fb5a6147dd83e6f333a5faaaec
