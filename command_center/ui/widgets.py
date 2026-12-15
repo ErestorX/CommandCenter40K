@@ -5,8 +5,9 @@ from typing import Callable
 
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QHeaderView, QLabel, QPushButton,
-                               QRadioButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTreeWidget, QTreeWidgetItem, QWidget)
+from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QGridLayout, QHeaderView, QLabel,
+                               QLayout, QPushButton, QRadioButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTreeWidget,
+                               QTreeWidgetItem, QWidget)
 
 from command_center.ui.palette import C
 
@@ -117,6 +118,58 @@ def pct(x: float) -> str:
     return f"{x:.0%}" if x < 0.995 or x == 1 else ">99%"
 
 
+class TickGrid(QWidget):
+    """Widgets (tick boxes) in as many columns as its width allows, each as wide as the widest, read down
+    the columns; laid out again when its width changes."""
+
+    def __init__(self):
+        super().__init__()
+        self.items: list[QWidget] = []
+        self.grid = QGridLayout(self)
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(14)
+        self.grid.setVerticalSpacing(2)
+        self.grid.setSizeConstraint(QLayout.SetNoConstraint)      # its width is its room's: the columns follow
+        self.setSizePolicy(QSizePolicy.Ignored, QSizePolicy.Minimum)
+        self.columns = 0
+
+    def sizeHint(self) -> QSize:
+        return QSize(0, self.grid.sizeHint().height())
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, self.grid.minimumSize().height())
+
+    def add(self, widget: QWidget) -> QWidget:
+        self.items.append(widget)
+        self._arrange(force=True)
+        return widget
+
+    def columns_for(self, width: int) -> int:
+        if not self.items or width <= 0:
+            return 1
+        gap = self.grid.horizontalSpacing()
+        cell = max(w.sizeHint().width() for w in self.items) + gap
+        return max(1, min(len(self.items), (width + gap) // cell))
+
+    def _arrange(self, force: bool = False):
+        cols = self.columns_for(self.width())
+        if cols == self.columns and not force:
+            return
+        for c in range(max(cols, self.columns)):
+            self.grid.setColumnStretch(c, 1 if c < cols else 0)
+        self.columns = cols
+        for w in self.items:
+            self.grid.removeWidget(w)
+        rows = -(-len(self.items) // cols)
+        for i, w in enumerate(self.items):
+            self.grid.addWidget(w, i % rows, i // rows)
+        self.updateGeometry()                                     # its height changed with the columns
+
+    def resizeEvent(self, event):
+        super().resizeEvent(event)
+        self._arrange()
+
+
 class Table(QTreeWidget):
     """A table with headings. columns: (key, title) pairs; widths: a column's width in pixels, negative for
     one that takes the room left (at least that wide). rows: how many it shows; `fixed`: no more, no less.
@@ -149,6 +202,7 @@ class Table(QTreeWidget):
                                        Qt.TextAlignmentRole)
         self.setMinimumWidth(sum(abs(w) for w in widths) // 2)
         self.fixed = fixed
+        self._fit: tuple[int, int] | None = None
         self.set_rows(rows)
 
     def set_rows(self, rows: int):
@@ -159,12 +213,25 @@ class Table(QTreeWidget):
         else:
             self.setMinimumHeight(height)
 
+    def fit_rows(self, least: int = 1, most: int = 8):
+        """Be as tall as the rows it holds, from `least` to `most` (beyond: it scrolls), as rows come and go:
+        the room it doesn't need goes to its neighbours."""
+        self._fit = (least, most)
+        self._refit()
+
+    def _refit(self):
+        if self._fit:
+            least, most = self._fit
+            rows = min(most, max(least, self.topLevelItemCount()))
+            self.setFixedHeight(self.header().sizeHint().height() + rows * self.row_height + 2 * self.frameWidth())
+
     @property
     def row_height(self) -> int:
         return self.fontMetrics().height() + 6
 
     def clear_rows(self):
         self.clear()
+        self._refit()
 
     def add_row(self, values, key=None, color: str | None = None) -> QTreeWidgetItem:
         item = QTreeWidgetItem([str(v) for v in values])
@@ -178,6 +245,7 @@ class Table(QTreeWidget):
             if color:
                 item.setForeground(i, QColor(color))
         self.addTopLevelItem(item)
+        self._refit()
         return item
 
     def keys(self) -> list:

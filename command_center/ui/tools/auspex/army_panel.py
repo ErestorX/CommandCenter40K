@@ -69,7 +69,8 @@ class ArmyPanel(Panel):
                 item = self.units_tree.add_row((f"{name}  (can't be built)", "", ""), key=i, color=C["dim"])
                 item.setToolTip(0, str(e))
         self.units_tree.itemSelectionChanged.connect(self.on_unit)
-        col.addWidget(self.units_tree, 2)
+        self.units_tree.fit_rows(3, 6)
+        col.addWidget(self.units_tree)
         col.addSpacing(6)
 
         mh = QHBoxLayout()
@@ -80,14 +81,17 @@ class ArmyPanel(Panel):
         col.addLayout(mh)
         col.addSpacing(2)
         self.models_tree = Table([("m", "Model"), ("n", "#"), ("mv", "M"), ("t", "T"), ("sv", "Sv"), ("inv", "Inv"),
-                                  ("w", "W")], [-150, 34, 40, 34, 40, 40, 34], rows=3, fixed=True, selectable=False)
+                                  ("w", "W")], [-150, 34, 40, 34, 40, 40, 34], rows=3, selectable=False)
+        self.models_tree.fit_rows(1, 5)
         col.addWidget(self.models_tree)
         col.addSpacing(6)
 
         if attacker:
             wh = QHBoxLayout()
-            wh.addWidget(label("Weapons, in firing order (click to include / exclude, drag to reorder; "
-                               "profiles of one weapon are exclusive)", "muted", wrap=True), 1)
+            head = label("Weapons, in firing order (hover for how)", "muted")
+            head.setToolTip("Click a weapon to include or exclude it (the profiles of one weapon are exclusive), "
+                            "drag it to change the order they fire in.")
+            wh.addWidget(head, 1)
             wh.addWidget(button("Reset order", self._reset_weapon_order), 0, Qt.AlignBottom)
             col.addLayout(wh)
             self.weapons_tree = Table([("on", "✓"), ("n", "#"), ("w", "Weapon"), ("r", "Range"), ("a", "A"),
@@ -96,20 +100,31 @@ class ArmyPanel(Panel):
             self.weapons_tree.itemClicked.connect(lambda item, _col: self._toggle_weapon(item))
             self.weapons_tree.allow_reorder()
             self.weapons_tree.reordered.connect(self._weapons_reordered)
-            col.addWidget(self.weapons_tree, 3)
+            self.weapons_tree.fit_rows(2, 10)
+            col.addWidget(self.weapons_tree)
         else:
-            col.addWidget(self._build_allocation(), 3)
+            col.addWidget(self._build_allocation())
         col.addSpacing(4)
         self.note = label("", "muted", wrap=True)
         col.addWidget(self.note)
         col.addSpacing(4)
-        col.addWidget(self._build_options(attacker), 2)
+        col.addWidget(self._build_options(attacker), 1)            # all the room the tables don't need
 
         first = (state or {}).get("unit")
         if first is None and army.units:
             first = next((i for i, u in enumerate(army.units) if u.attached), 0)
         if first is not None and first < len(army.units):
             self.units_tree.select(first)               # shown; the window calls on_unit() once it is built
+
+    TALL = 900          # px: a panel at least this tall shows more rows of its tables before they scroll
+
+    def resizeEvent(self, event):
+        """The tables are as tall as their rows, up to a limit that leaves the situation box room on a
+        small screen."""
+        super().resizeEvent(event)
+        tall = self.height() >= self.TALL
+        self.units_tree.fit_rows(3, 6 if tall else 4)
+        (self.weapons_tree if self.role == "attacker" else self.alloc_tree).fit_rows(2, 10 if tall else 6)
 
     # ---------------- the unit ----------------
     def side(self, full: bool = True):
@@ -170,7 +185,6 @@ class ArmyPanel(Panel):
             else:
                 rows[key] = [m, 1]
         self.models_tree.clear_rows()
-        self.models_tree.set_rows(min(5, max(3, len(rows))))
         for (_, kind), (m, n) in rows.items():
             inv = m.stat("InSv")
             self.models_tree.add_row((("★ " if m.is_character else "") + kind, n, f'{m.stat("M")}"', m.stat("T"),
@@ -265,7 +279,8 @@ class ArmyPanel(Panel):
                                                    "for a row of several, how many are left on average")
         self.alloc_tree.allow_reorder()
         self.alloc_tree.reordered.connect(self._reordered)
-        col.addWidget(self.alloc_tree, 1)
+        self.alloc_tree.fit_rows(2, 8)
+        col.addWidget(self.alloc_tree)
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(label("Precision attacks go to"))

@@ -15,7 +15,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
 
 from command_center.rules_text import LENT, humanize, offers_flag, rule_tooltip, tooltip
-from command_center.ui.widgets import Combo, Tick, label
+from command_center.ui.widgets import Combo, Tick, TickGrid, label
 
 if TYPE_CHECKING:
     from uwur.api import SituationOptions, SupportOption
@@ -171,8 +171,12 @@ class OptionsBox(QScrollArea):
         self._ticks = {}
         role = self.role
 
+        grid: list[TickGrid] = []                   # the section's tick boxes: in columns
+
         def section(title: str):
             col.addWidget(label(title, "muted"))
+            grid[:] = [TickGrid()]
+            col.addWidget(grid[0])
 
         def tick(key: str, text: str, tip: str = ""):
             self.offered.add(key)
@@ -182,7 +186,7 @@ class OptionsBox(QScrollArea):
                 t.setToolTip(tooltip(tip))
             t.toggled.connect(lambda on, key=key: self.set_ticked(key, on))
             self._ticks[key] = t
-            col.addWidget(t)
+            grid[0].add(t)
 
         if self.support_offers:
             section("Supporting units (lend their auras and abilities)")
@@ -193,7 +197,7 @@ class OptionsBox(QScrollArea):
                 t.setToolTip(support_tooltip(option, rules))
                 t.toggled.connect(lambda on, key=f"support:{lab}": self.set_ticked(key, on))
                 self._ticks[f"support:{lab}"] = t
-                col.addWidget(t)
+                grid[0].add(t)
         flags = [f for f in opts.flags if offers_flag(role, f, opts.flags[f], self.helpers())]
         if flags:
             section("Board state")
@@ -216,6 +220,8 @@ class OptionsBox(QScrollArea):
                     head = label(f"{rule} (up to {ch.picks})")
                     head.setToolTip(tip)
                     col.addWidget(head)
+                    picks = TickGrid()
+                    col.addWidget(picks)
                     picked = self.chosen.get(rule) or []
                     picked = picked if isinstance(picked, list) else [picked]
                     for lab in ch.labels:
@@ -223,7 +229,7 @@ class OptionsBox(QScrollArea):
                         t.setToolTip(tip)
                         t.setChecked(lab in picked)
                         t.toggled.connect(lambda on, rule=rule, lab=lab, n=ch.picks: self.pick(rule, lab, on, n))
-                        col.addWidget(t)
+                        picks.add(t)
                     continue
                 row = QHBoxLayout()
                 row.setSpacing(4)

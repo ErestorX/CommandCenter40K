@@ -216,6 +216,11 @@ is kept when the unit or the phase changes, and used for as long as it is offere
 to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
 weapons out of range and brings half-range rules in.
 
+Layout: a side's tables (units, models, weapons or allocation) are as tall as their rows
+(`Table.fit_rows`; fewer rows before they scroll when the panel is under 900 px, `ArmyPanel.TALL`),
+and the situation box takes the rest. Its tick boxes are in as many columns as its width allows,
+per section (`widgets.TickGrid`, laid out again on resize): the Optimizer's tests use the same box.
+
 The attacker's weapons are `engine.weapons`' for the phase (a [CLOSE-QUARTERS] weapon is off by
 default while the unit isn't engaged and has others); one profile of a weapon fires at a time.
 They fire in the order of the attacker's table (drag to reorder, "Reset order" for UWUr's
