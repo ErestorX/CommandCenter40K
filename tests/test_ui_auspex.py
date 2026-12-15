@@ -138,10 +138,62 @@ class AuspexTest(unittest.TestCase):
         self.assertIn("simulated attacks", win.results.status.text())
         win.set_phase("fight")                                              # offered again: still ticked
         self.assertIn("strat:Command Re-Roll", left.options.ticked)
+        win.set_phase("shooting")
         left._range_box.setEditText('12"')
         self.assertEqual(left.distance(), 12.0)
         left._range_box.setEditText("x")
         self.assertIsNone(left.distance())                                  # not a distance: none
+
+    def test_engagement_range(self):
+        win, left = self.win, self.win.left
+        box = left._range_box
+        self.assertEqual(box.itemText(0), "Engagement")
+        self.assertEqual(box.currentText(), "∞")
+        self.assertIsNone(left.distance())
+        self.assertNotIn("flag:attacker.engaged", left.options.offered)    # the range box sets it
+        before = left.selected_weapons()
+        box.setEditText("Engagement")
+        self.assertEqual(left.distance(), 2.0)
+        self.assertIn("attacker.engaged", win.conditions().flags)
+        self.assertEqual(left.selected_weapons(), before)                   # the same ticks
+        self.assertTrue(self.again())
+        cq = tuple(w.name for w in left.choices if w.close_quarters)
+        fired = [p["weapon"] for p in win.results.result.pools]
+        self.assertTrue(fired)
+        self.assertTrue(all(f.startswith(cq) for f in fired), fired)       # infantry: [CLOSE-QUARTERS] only
+        box.setEditText("∞")
+        self.assertNotIn("attacker.engaged", win.conditions().flags)
+        box.setEditText('2"')
+        self.assertEqual(left.distance(), 2.0)
+        self.assertNotIn("attacker.engaged", win.conditions().flags)
+        win.set_phase("fight")                                              # fight: Engagement only
+        self.assertEqual(box.currentText(), "Engagement")
+        self.assertFalse(box.isEnabled())
+        self.assertNotIn("attacker.engaged", win.conditions().flags)
+        self.assertTrue(left.selected_weapons())
+        win.swap()                                                          # new panels: still Engagement
+        box = win.left._range_box
+        self.assertEqual(box.currentText(), "Engagement")
+        self.assertFalse(box.isEnabled())
+        win.set_phase("shooting")                                           # back: ∞
+        self.assertEqual(box.currentText(), "∞")
+        self.assertTrue(box.isEnabled())
+        self.assertIsNone(win.left.distance())
+
+    def test_ticking_a_weapon_selects_its_type(self):
+        left = self.win.left
+        self.assertTrue(all(left.checked[w.name, w.default] for w in left.choices))    # all, UWUr picks per model
+        rows = left._rows()
+        pistol = next(i for i, (w, _) in enumerate(rows) if w.close_quarters)
+        left.toggle_weapon(pistol)                                          # off: only that one
+        self.assertFalse(any(rows[pistol][0].name in a for a in left.selected_weapons()))
+        left.toggle_weapon(pistol)                                          # on: its type for every model
+        fired = left.selected_weapons()
+        self.assertTrue(fired)
+        self.assertTrue(all(any(a.startswith(w.name) for w in left.choices if w.close_quarters) for a in fired))
+        rifle = next(i for i, (w, _) in enumerate(rows) if not w.close_quarters)
+        left.toggle_weapon(rifle)                                           # the other type: the pistols off
+        self.assertFalse(any(w.close_quarters and w.name in a for a in left.selected_weapons() for w in left.choices))
 
     def test_allocation_order(self):
         win, right = self.win, self.win.right

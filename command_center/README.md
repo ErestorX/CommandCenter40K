@@ -214,7 +214,15 @@ Every effect comes from a rule or a stratagem of the lists: UWUr's ad-hoc effect
 (`Side.extra_effects`) are deliberately not offered. What is ticked
 is kept when the unit or the phase changes, and used for as long as it is offered. The distance
 to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
-weapons out of range and brings half-range rules in.
+weapons out of range and brings half-range rules in. `Engagement` is 2" with
+`attacker.engaged` set (in the shooting phase; that flag's tick box isn't shown,
+`OptionsBox.hidden_flags`): UWUr's close-quarters shooting, where non-MONSTER/VEHICLE models
+fire only [CLOSE-QUARTERS] weapons and MONSTER/VEHICLE models fire everything at -1 to hit
+(except [CLOSE-QUARTERS]); [BLAST] can't fire. The fight phase is at `Engagement` and nothing
+else; back in the shooting phase it is `∞` again. The Optimizer's distance has no `Engagement`.
+Every weapon is ticked by default and UWUr picks, per model, its [CLOSE-QUARTERS] weapons or its
+other ranged weapons (24.07, the type it has more of); ticking a ranged weapon selects its type
+for every model (`plan.type_picked`, as `uwur.api.select_type`), in both tools.
 
 Layout: a side's tables (units, models, weapons or allocation) are as tall as their rows
 (`Table.fit_rows`; fewer rows before they scroll when the panel is under 900 px, `ArmyPanel.TALL`),

@@ -10,6 +10,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QVBoxLayout
 
+from command_center.analysis.plan import type_picked
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
@@ -27,7 +28,9 @@ class ArmyPanel(Panel):
     """One third of the Armies Auspex window."""
 
     RANGE_ANY = "∞"
-    RANGES = [RANGE_ANY, '1"', '6"', '9"', '12"', '18"', '24"', '36"', '48"']
+    ENGAGEMENT = "Engagement"                   # engaged with the target, 2" away: close-quarters shooting
+    ENGAGEMENT_RANGE = 2.0
+    RANGES = [ENGAGEMENT, RANGE_ANY, '2"', '6"', '9"', '12"', '18"', '24"', '36"', '48"']
 
     def __init__(self, win: "AuspexWindow", army: SavedList, role: str, state: dict | None = None):
         super().__init__()
@@ -35,6 +38,8 @@ class ArmyPanel(Panel):
         self.engine = win.ctx.engine
         self.index: int | None = None               # the selected unit, in the list
         self.options = OptionsBox(role)
+        if role == "attacker":
+            self.options.hidden_flags = {"attacker.engaged"}        # the range box's Engagement
         self.options.ticked = set((state or {}).get("ticked", ()))
         self.options.chosen = dict((state or {}).get("chosen", {}))
         self.options.changed.connect(self._option_changed)
@@ -90,7 +95,10 @@ class ArmyPanel(Panel):
             wh = QHBoxLayout()
             head = label("Weapons, in firing order (hover for how)", "muted")
             head.setToolTip("Click a weapon to include or exclude it (the profiles of one weapon are exclusive), "
-                            "drag it to change the order they fire in.")
+                            "drag it to change the order they fire in.\nEach model (not MONSTER or VEHICLE) shoots its "
+                            "[CLOSE-QUARTERS] weapons or its other ranged weapons: with both ticked, UWUr picks the "
+                            "type it has more of\n(the other weapons on a tie). Ticking a weapon selects its type for "
+                            "every model.")
             wh.addWidget(head, 1)
             wh.addWidget(button("Reset order", self._reset_weapon_order), 0, Qt.AlignBottom)
             col.addLayout(wh)
@@ -150,7 +158,25 @@ class ArmyPanel(Panel):
         return [(self.army.labels[o.unit], o) for o in found]
 
     def flags(self) -> set[str]:
-        return set(self.options.flags())
+        out = set(self.options.flags())
+        if self.engaged() and self.win.phase == "shooting":
+            out.add("attacker.engaged")
+        return out
+
+    def engaged(self) -> bool:
+        """The attacker is in Engagement Range of its target (always, in the fight phase)."""
+        return self.role == "attacker" and self._range_box.currentText().strip() == self.ENGAGEMENT
+
+    def set_phase(self, phase: str):
+        """Fight: Engagement, and nothing else. Back to shooting: ∞."""
+        if self.role != "attacker":
+            return
+        rng = self._range_box
+        rng.blockSignals(True)
+        rng.setEditText(self.ENGAGEMENT if phase == "fight" else self.RANGE_ANY)
+        rng.blockSignals(False)
+        rng.setEnabled(phase != "fight")
+        self._on_range(schedule=False)
 
     def built(self):
         side = self.side(False)
@@ -179,7 +205,7 @@ class ArmyPanel(Panel):
             return
         rows: dict[tuple[str, str], list] = {}
         for m in built.unit.models:
-            key = (m.component, m.name.split("#")[0])
+            key = (m.component, m.type)
             if key in rows:
                 rows[key][1] += 1
             else:
@@ -215,9 +241,11 @@ class ArmyPanel(Panel):
             rng = self._range_box = Combo()
             rng.addItems(self.RANGES)
             rng.setEditable(True)
+            rng.setCurrentText(self.RANGE_ANY)
             rng.setInsertPolicy(Combo.NoInsert)
-            rng.setMinimumContentsLength(4)
-            rng.setToolTip("Inches between the units. ∞: in range, but within no half range or \"within X\" band.\n"
+            rng.setMinimumContentsLength(len(self.ENGAGEMENT) + 3)     # its wide letters
+            rng.setToolTip("Inches between the units. Engagement: engaged (2\"), only [CLOSE-QUARTERS] weapons shoot;\n"
+                           "the only choice in the fight phase. ∞: in range, but within no half range or \"within X\" band.\n"
                            "Weapons out of range don't shoot; Rapid Fire, Melta and auras within X apply when close enough.")
             rng.activated.connect(lambda _i: self.win.schedule())
             rng.editTextChanged.connect(lambda _text: self._on_range())
@@ -235,21 +263,25 @@ class ArmyPanel(Panel):
         except ValueError:
             return None
 
-    def _on_range(self):
+    def _on_range(self, schedule: bool = True):
         try:
             self.parse_range(self._range_box.currentText())
             ink = C["ink"]
         except ValueError:
             ink = C["warn"]                     # not a distance: ignored
         self._range_box.lineEdit().setStyleSheet(f"color: {ink};")
-        self.win.schedule()
+        if schedule:
+            self._show_weapons()                # in or out of Engagement: the weapons' hints
+            self.win.schedule()
 
     @classmethod
     def parse_range(cls, text: str) -> float | None:
-        """'∞' or nothing: None; '18"' or '18': 18.0. Else ValueError."""
+        """'∞' or nothing: None; 'Engagement': 2.0; '18"' or '18': 18.0. Else ValueError."""
         t = text.strip().rstrip('"').strip().replace(",", ".")
         if t in ("", cls.RANGE_ANY):
             return None
+        if t == cls.ENGAGEMENT:
+            return cls.ENGAGEMENT_RANGE
         d = float(t)
         if d < 0:
             raise ValueError(text)
@@ -263,8 +295,6 @@ class ArmyPanel(Panel):
         if key.startswith("support:"):
             self.win.unit_changed()             # what it lends changes what the matchup offers
             return
-        if key.startswith("flag:"):
-            self.win.refresh_weapons()          # [CLOSE-QUARTERS] weapons follow "engaged"
         self.win.schedule()
 
     # ---------------- allocation (defender only) ----------------
@@ -406,6 +436,7 @@ class ArmyPanel(Panel):
     def _show_weapons(self):
         t = self.weapons_tree
         t.clear_rows()
+        engaged = self.engaged() and self.win.phase == "shooting"
         for i, (w, prof) in enumerate(self._rows()):
             on = self.checked.get((w.name, prof), False)
             p = self._profile(w.name, prof)
@@ -415,8 +446,8 @@ class ArmyPanel(Panel):
             item = t.add_row(("✓" if on else "", w.count, prof, rng, str(p.A), f"{p.skill}+" if p.skill else "N/A", p.S,
                               str(p.AP), str(p.D), ", ".join(ability_label(a) for a in p.abilities)),
                              key=i, color=None if on else C["dim"])
-            if w.default is None and not on:
-                item.setToolTip(2, "Off by default: [CLOSE-QUARTERS], while the unit isn't engaged and has other ranged weapons")
+            if engaged and not w.close_quarters:
+                item.setToolTip(2, "Engaged: only MONSTER and VEHICLE models shoot it (-1 to hit)")
         if not t.keys():
             t.add_row(("", "", "No weapons for this phase", "", "", "", "", "", "", ""))
 
@@ -435,6 +466,14 @@ class ArmyPanel(Panel):
             return
         w, prof = rows[row]
         on = not self.checked.get((w.name, prof), False)
+        if on:                                  # its type for every model (24.07)
+            turn_on, turn_off = type_picked(self.choices, w)
+            for x in self.choices:
+                if x.name in turn_off:
+                    for p in x.profiles:
+                        self.checked[(x.name, p)] = False
+                elif x.name in turn_on and not any(self.checked.get((x.name, p)) for p in x.profiles):
+                    self.checked[(x.name, x.default or x.profiles[0])] = True
         for p in w.profiles:                    # profiles of one weapon are alternatives
             self.checked[(w.name, p)] = False
         self.checked[(w.name, prof)] = on
@@ -479,7 +518,7 @@ def model_rows(models) -> dict[str, list]:
     groups: dict[tuple, list] = {}
     for m in models:
         gear = tuple(sorted({w.name for w in m.weapons} | {r.name for r in m.rules}))
-        groups.setdefault((m.name.split("#")[0], m.name if m.is_character else gear), []).append(m)
+        groups.setdefault((m.type, m.name if m.is_character else gear), []).append(m)
     rows: dict[str, list] = {}
     for (kind, which), found in groups.items():
         others = [g for k, g in groups if k == kind and g != which]

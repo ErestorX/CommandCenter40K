@@ -79,7 +79,7 @@ class TestPackageTest(unittest.TestCase):
         plan = UnitPlan()
         fired = active_weapons(choices, plan, SHOOTING)
         self.assertIn("Bolt Rifle:Focused Fire", fired)                    # UWUr's default profile
-        self.assertNotIn("Bolt Pistol", fired)                             # [PISTOL]: off unless engaged
+        self.assertIn("Bolt Pistol", fired)                                # every weapon: UWUr picks per model
         rifle = next(w for w in choices if w.name == "Bolt Rifle")
         other = next(p for p in rifle.profiles if p != rifle.default)
         plan.weapons[weapon_key(SHOOTING, "Bolt Rifle", rifle.default)] = False

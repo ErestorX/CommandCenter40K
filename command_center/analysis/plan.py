@@ -195,6 +195,18 @@ def weapon_on(plan: UnitPlan, phase: str, choice, profile: str) -> bool:
     return plan.weapons.get(weapon_key(phase, choice.name, profile), profile == choice.default)
 
 
+def type_picked(choices, picked) -> tuple[set[str], set[str]]:
+    """24.07: each model (not MONSTER/VEHICLE) shoots its [CLOSE-QUARTERS] weapons or its other ranged
+    weapons. Ticking a ranged weapon (uwur WeaponChoice) selects its type for every model, as
+    uwur.api.select_type: (the names of the weapons to turn on, those to turn off). Nothing for a melee
+    weapon, or a unit with one type only."""
+    ranged = [w for w in choices if not w.melee]
+    if picked.melee or len({w.close_quarters for w in ranged}) < 2:
+        return set(), set()
+    on = {w.name for w in ranged if w.close_quarters == picked.close_quarters}
+    return on, {w.name for w in ranged} - on
+
+
 def active_weapons(choices, plan: UnitPlan, phase: str) -> list[str]:
     """The weapons that fire, as uwur.api's duel takes them ("Weapon:Profile"), one profile per weapon."""
     out = []

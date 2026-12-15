@@ -111,6 +111,10 @@ rather than just an average.
   *charged*, *in cover*, *on an objective*...), the optional rules being used, the rules' choices
   (a Combat Doctrine, an Order...) and the stratagems that change the attack. Give the distance
   to the target: weapons out of range don't fire, and half-range rules apply when close enough.
+  *Engagement* means the units are engaged: infantry shoot only their Close-Quarters weapons,
+  monsters and vehicles shoot everything at -1 to hit, Blast weapons can't fire. The fight phase
+  is always at Engagement. Each model shoots either its pistols or its other guns: tick a weapon
+  to choose that type for the whole unit.
   Hover an option to read its rule (a stratagem's cost and timing too). The numbers update as
   you tick.
 - Other units of the same list can help: each side lists the units whose auras and abilities

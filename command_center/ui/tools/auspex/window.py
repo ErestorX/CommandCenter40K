@@ -58,6 +58,7 @@ class AuspexWindow(ToolWindow):
             row.addWidget(panel, 1)
         self.box.addWidget(self.body)
         self._ready = True
+        self.left.set_phase(self.phase)     # its range box: Engagement in the fight phase
         self.left.on_unit()
         self.right.on_unit()
         self.unit_changed()
@@ -70,6 +71,7 @@ class AuspexWindow(ToolWindow):
     def set_phase(self, phase: str):
         self.phase = phase
         self.results.phase_buttons[phase].setChecked(True)
+        self.left.set_phase(phase)
         self.unit_changed()
 
     def unit_changed(self):
@@ -99,7 +101,7 @@ class AuspexWindow(ToolWindow):
         if not self._ready or side is None:
             return
         try:
-            choices = self.ctx.engine.weapons(side, self.phase, self.conditions().flags)
+            choices = self.ctx.engine.weapons(side, self.phase)
         except ValueError:
             choices = []
         self.left.set_weapons(choices)

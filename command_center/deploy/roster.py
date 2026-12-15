@@ -28,7 +28,7 @@ def unit_bases(built) -> list[tuple[Base, int, bool]]:
     sizes = {(ds.name, mt.name): mt.base for ds in built.datasheets for mt in ds.models}
     lines: dict[tuple[str, str], list] = {}
     for m in built.unit.models:
-        kind = m.name.split("#")[0]
+        kind = m.type
         key = (m.component, kind)
         if key in lines:
             lines[key][1] += 1

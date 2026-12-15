@@ -9,7 +9,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
-from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, weapon_key,
+from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, type_picked,
+                                          weapon_key,
                                           weapon_on)
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
@@ -165,7 +166,7 @@ class UnitPlanPanel(Panel):
         built = self.built()
         rows: dict[tuple[str, str], list] = {}
         for m in built.unit.models:
-            key = (m.component, m.name.split("#")[0])
+            key = (m.component, m.type)
             if key in rows:
                 rows[key][1] += 1
             else:
@@ -226,6 +227,15 @@ class UnitPlanPanel(Panel):
         ph, w, prof = self.weapon_rows()[row]
         plan = self.plan(self.index)
         on = not weapon_on(plan, ph, w, prof)
+        if on:                                  # its type for every model (24.07)
+            choices = self.win.weapons(self.army, self.index, ph)
+            turn_on, turn_off = type_picked(choices, w)
+            for x in choices:
+                if x.name in turn_off:
+                    for p in x.profiles:
+                        plan.weapons[weapon_key(ph, x.name, p)] = False
+                elif x.name in turn_on and not any(weapon_on(plan, ph, x, p) for p in x.profiles):
+                    plan.weapons[weapon_key(ph, x.name, x.default or x.profiles[0])] = True
         for p in w.profiles:
             plan.weapons[weapon_key(ph, w.name, p)] = False
         plan.weapons[weapon_key(ph, w.name, prof)] = on
@@ -255,7 +265,7 @@ class UnitPlanPanel(Panel):
             row.setSpacing(8)
             row.addWidget(label("Distance"))
             rng = self._range_box = Combo()
-            rng.addItems(ArmyPanel.RANGES)
+            rng.addItems([r for r in ArmyPanel.RANGES if r != ArmyPanel.ENGAGEMENT])     # the Auspex's alone
             rng.setEditable(True)
             rng.setInsertPolicy(Combo.NoInsert)
             rng.setMinimumContentsLength(4)

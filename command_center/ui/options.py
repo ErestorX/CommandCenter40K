@@ -112,6 +112,7 @@ class OptionsBox(QScrollArea):
         self.chosen: dict[str, str | list[str]] = {}
         self.support_offers: list[tuple[str, "SupportOption"]] = []     # (unit label, what it can lend)
         self.offered: set[str] = set()               # what is shown now
+        self.hidden_flags: set[str] = set()          # flags the window sets itself ("attacker.engaged": its range box)
         self._ticks: dict[str, Tick] = {}            # its tick box, by key
         self.setWidgetResizable(True)
         self.setFrameShape(QScrollArea.NoFrame)
@@ -198,7 +199,8 @@ class OptionsBox(QScrollArea):
                 t.toggled.connect(lambda on, key=f"support:{lab}": self.set_ticked(key, on))
                 self._ticks[f"support:{lab}"] = t
                 grid[0].add(t)
-        flags = [f for f in opts.flags if offers_flag(role, f, opts.flags[f], self.helpers())]
+        flags = [f for f in opts.flags
+                 if f not in self.hidden_flags and offers_flag(role, f, opts.flags[f], self.helpers())]
         if flags:
             section("Board state")
             for f in flags:
