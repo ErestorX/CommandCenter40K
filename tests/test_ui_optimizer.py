@@ -117,6 +117,30 @@ class OptimizerTest(unittest.TestCase):
         d = next(d for d in defs if d.name == right.army.labels[right.index])
         self.assertIn("In cover", [t.label() for t in d.tests[SHOOTING]])
 
+    def test_a_supporting_unit_and_an_extra_effect_in_a_test(self):
+        left = self.win.left
+        left.units_tree.select(0)                                            # Librarian + Intercessor Squad
+        left._on_select()
+        self.assertEqual([u for u, _ in left.options.support_offers], ["Incursor Squad"])    # UWUr's suggestion
+        self.assertNotIn("flag:target.scanned", left.options.offered)
+        left.options.set_ticked("support:Incursor Squad", True)
+        self.assertIn("flag:target.scanned", left.options.offered)          # what its rule needs: this side's
+        left.options.set_ticked("flag:target.scanned", True)
+        left.options.set_ticked("extra:off: hit+1", True)
+        left.phase_ticks[FIGHT].setChecked(False)
+        left.add_test()
+        test = left.plan(0).tests[-1]
+        self.assertEqual((test.support, test.flags, test.extra), (["Incursor Squad"], ["target.scanned"], ["off: hit+1"]))
+        self.assertEqual(test.label(), "with Incursor Squad, Scanned, +1 to hit")
+        left._clear_draft()
+        self.assertNotIn("flag:target.scanned", left.options.offered)
+        left.load_test(len(left.plan(0).tests) - 1)
+        self.assertEqual(left.draft().key(), test.key())
+        atts, _ = self.win.build_specs()
+        a = next(a for a in atts if a.name == left.army.labels[0])
+        self.assertEqual(a.tests[SHOOTING][-1].label(), test.label())       # all of it offered: kept
+        self.assertEqual(list(a.helpers), ["Incursor Squad"])
+
     def test_weapons_are_switched_off(self):
         left, win = self.win.left, self.win
         rows = left.weapon_rows()

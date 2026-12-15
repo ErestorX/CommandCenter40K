@@ -73,16 +73,22 @@ class AuspexWindow(ToolWindow):
         self.unit_changed()
 
     def unit_changed(self):
-        """A side's unit, or the phase, changed: what the matchup offers, and the attacker's weapons."""
+        """A side's unit, the phase or a supporting unit changed: what the matchup offers (with what the
+        ticked supporting units lend), and the attacker's weapons."""
         if not self._ready or self.left.index is None or self.right.index is None:
             return
         engine = self.ctx.engine
+        helpers = []
+        for panel in (self.left, self.right):
+            offers = panel.support_offers(self.phase)
+            panel.options.set_support(offers)
+            helpers += [panel.army.side(o.unit) for _, o in offers]
         try:
             opts = engine.options(self.left.side(False), self.right.side(False), self.phase)
         except ValueError:
             opts = None
         if opts is not None:
-            rules = rule_index(engine, (self.left.side(False), self.right.side(False)))     # the options' texts
+            rules = rule_index(engine, [self.left.side(False), self.right.side(False), *helpers])    # the options' texts
             self.left.set_options(opts, rules)
             self.right.set_options(opts, rules)
         self.refresh_weapons()
@@ -150,6 +156,7 @@ class AuspexWindow(ToolWindow):
             self.results.empty(title, "None of these weapons can attack this target (out of range, or not visible).")
         else:
             self.results.show_result(title, result, seconds)
+            self.right.show_result(result)
 
 
 @register_tool("auspex", "Armies Auspex", "One unit (with its Leader/Support) against another: expected damage, "

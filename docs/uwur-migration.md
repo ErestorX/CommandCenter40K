@@ -15,7 +15,8 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
 - **UWUr's options replace the hand-ticked modifiers.** What a matchup offers is what
   `Engine.options` says matters for it: board-state flags (charged, in cover, stationary...),
   each side's optional rules and rule choices, and the stratagems that change the attack. Buffs
-  from units outside the two (auras of a third unit, a psychic power) are not offered.
+  from other units of the list come from UWUr too (supporting units, since UWUr 9443657), and
+  anything else as extra effects in UWUr's DSL.
 - UWUr is changed where the app needs something it lacks, in UWUr, with its tests: the list's
   force disposition; each attack pool's expected values and the wounds-lost distribution in a
   duel's result; ranged attacks beyond their (modified) Range are not made.
@@ -75,3 +76,8 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
 - Asked of UWUr, not patched here (`docs/requests-command-center.md` in UWUr): effects from units
   that aren't in the duel (auras, buffs from other units of the list; ad-hoc effects), and
   allocation / Precision by individual model, with which models survive.
+- UWUr 9443657 (Wahapedia 2.9.0) did what was asked of it: units of the list lend a duel their
+  rules (`Side.support`, `Engine.support_options`), ad-hoc effects (`Side.extra_effects`), and
+  allocation / Precision by model with each model's chance to survive. The Auspex and the
+  Optimizer's tests offer the supporting units UWUr suggests as tick boxes, ready-made and
+  written extra effects, and (the Auspex) the defender's models one by one.

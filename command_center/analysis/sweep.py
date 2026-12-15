@@ -10,7 +10,7 @@ from __future__ import annotations
 import os
 import zlib
 from concurrent.futures import ProcessPoolExecutor, as_completed
-from dataclasses import asdict, dataclass
+from dataclasses import asdict, dataclass, field
 from typing import Callable
 
 from command_center.analysis.plan import PHASE_LABEL, TestPackage
@@ -23,6 +23,7 @@ class AttackerSpec:
     side: dict                                 # uwur.api.Side, as to_dict() gives it (the list's unit and army)
     weapons: dict[str, list[str]]              # phase -> weapons firing in that phase, in order ("Weapon:Profile")
     tests: dict[str, list[TestPackage]]        # phase -> tests run in that phase (what the phase offers only)
+    helpers: dict[str, dict] = field(default_factory=dict)  # label -> a unit that can support it (UnitSpec dict)
 
 
 @dataclass
@@ -31,6 +32,7 @@ class DefenderSpec:
     points: int
     side: dict
     tests: dict[str, list[TestPackage]]        # phase -> its tests in that phase
+    helpers: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -47,6 +49,8 @@ class TestCase:
     def_side: dict
     weapons: list[str]
     seed: int
+    att_helpers: dict[str, dict] = field(default_factory=dict)
+    def_helpers: dict[str, dict] = field(default_factory=dict)
 
 
 @dataclass
@@ -94,7 +98,7 @@ def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) ->
                 for at in att.values():
                     for dt in dfn.values():
                         cases.append(TestCase(len(cases), a.name, d.name, phase, at, dt, a.points, d.points,
-                                              a.side, d.side, weapons, seed))
+                                              a.side, d.side, weapons, seed, a.helpers, d.helpers))
     return cases
 
 
@@ -129,17 +133,19 @@ def _engine():
 
 def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
     """Run one test. Top-level so worker processes can import it."""
-    from uwur.api import Conditions, Side
+    from uwur.api import Conditions, Side, Support, UnitSpec
     engine = engine or _engine()
     base = dict(id=case.id, attacker=case.attacker, defender=case.defender, phase=PHASE_LABEL[case.phase],
                 att_test=case.att_test.label(), def_test=case.def_test.label(), att_points=case.att_points,
                 def_points=case.def_points)
     try:
         att, dfn = Side.from_dict(case.att_side), Side.from_dict(case.def_side)
-        for side, test in ((att, case.att_test), (dfn, case.def_test)):
+        for side, test, helpers in ((att, case.att_test, case.att_helpers), (dfn, case.def_test, case.def_helpers)):
             side.stratagems = list(test.stratagems)
             side.activated = list(test.rules)
             side.selections = {**side.selections, **test.choices}
+            side.support = [Support(UnitSpec.from_dict(helpers[u])) for u in test.support if u in helpers]
+            side.extra_effects = list(test.extra)
         cond = Conditions(phase=case.phase, distance=case.att_test.distance,
                           flags=sorted(set(case.att_test.flags) | set(case.def_test.flags)))
         r = engine.duel(att, dfn, cond, weapons=case.weapons, trials=trials, seed=case.seed)

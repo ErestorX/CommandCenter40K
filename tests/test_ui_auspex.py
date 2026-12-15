@@ -145,17 +145,65 @@ class AuspexTest(unittest.TestCase):
 
     def test_allocation_order(self):
         win, right = self.win, self.win.right
-        keys = right.alloc_tree.keys()                            # Beast Snagga Boyz led by a Beastboss
-        self.assertEqual(keys, right.order)
-        self.assertEqual(keys, ["Beast Snagga Boy", "Nob", "Beastboss"])      # the most numerous first, the CHARACTER last
-        right.alloc_tree.move_row("Nob", 0)                       # as a drag to the top would
-        self.assertEqual(right.order, ["Nob", "Beast Snagga Boy", "Beastboss"])
+        thump, basic = "Beast Snagga Boy (Thump Gun)", "Beast Snagga Boy (basic)"     # led by a Beastboss
+        self.assertEqual(sorted(right.rows), [thump, basic, "Beastboss", "Nob"])     # identical models: a row
+        self.assertEqual(right.alloc_tree.keys(), right.order)
+        self.assertEqual(right.order[-1], "Beastboss")                               # the CHARACTER last
+        self.assertEqual(win.conditions().allocation, [])                            # UWUr's own order...
+        survives = {k: right.alloc_tree.topLevelItem(i).text(4) for i, k in enumerate(right.order)}
+        self.assertTrue(survives["Beastboss"].endswith("%"))                         # ...and its chance to survive
+        self.assertIn(" of ", survives[basic])                                       # several: how many are left
+        right.alloc_tree.move_row(thump, 0)                       # as a drag to the top would
+        self.assertEqual(right.order[0], thump)
         self.assertEqual(right.alloc_tree.topLevelItem(0).text(0), "1")
         right.alloc_tree.move_row("Beastboss", 0)                 # a CHARACTER: back after the others
-        self.assertEqual(right.order, ["Nob", "Beast Snagga Boy", "Beastboss"])
-        self.assertEqual(win.conditions().allocation, right.order)
+        self.assertEqual(right.order[-1], "Beastboss")
+        names = win.conditions().allocation                       # every model, by name, in that order
+        self.assertEqual(names[0], right.rows[thump][0].name)
+        self.assertEqual(len(names), sum(len(m) for m in right.rows.values()))
+        right.alloc_tree.move_row(basic, 0)
+        right.alloc_tree.move_row("Nob", 1)                       # between two rows of one profile...
+        self.assertEqual(right.order[:3], [basic, "Nob", thump])
+        self.assertTrue(self.again())
+        self.assertEqual(right.order, [basic, thump, "Nob", "Beastboss"])    # ...UWUr allocates them together
         right._reset_order()
-        self.assertEqual(right.order, keys)
+        self.assertEqual(win.conditions().allocation, [])
+
+    def test_a_supporting_unit(self):
+        win, left, right = self.win, self.win.left, self.win.right     # Librarian + Intercessor Squad shoots
+        self.assertEqual([lab for lab, _ in left.options.support_offers], ["Incursor Squad"])      # UWUr's suggestion
+        box = left.options._ticks["support:Incursor Squad"]
+        self.assertIn("Divinator-class Auspexes", box.toolTip())            # what it lends, with the rule's text
+        self.assertNotIn("flag:target.scanned", left.options.offered | right.options.offered)
+        box.setChecked(True)                                                 # as a click would
+        self.assertEqual([s.unit.name for s in left.side().support], ["Incursor Squad"])
+        self.assertIn("flag:target.scanned", left.options.offered)          # the state its rule needs: with the
+        self.assertNotIn("flag:target.scanned", right.options.offered)      # side it supports, as it marks the target
+        tip = left.options._ticks["flag:target.scanned"].toolTip()         # the lent rule, from its unit
+        self.assertIn("<b>Divinator-class Auspexes</b> <i>(Incursor Squad", tip)
+        self.assertIn("re-roll hit rolls of 1", tip)
+        left.options.set_ticked("flag:target.scanned", True)
+        self.assertTrue(self.again())
+        self.assertIn("Divinator-class Auspexes (Incursor Squad)", win.results.status.text())
+        left.options.set_ticked("support:Incursor Squad", False)        # its box was shown again
+        self.assertEqual(left.side().support, [])
+
+    def test_extra_effects(self):
+        win, left, right = self.win, self.win.left, self.win.right
+        self.assertIn("extra:off: hit+1", left.options.offered)             # ready-made ones, per side
+        self.assertIn("extra:def: hit-1", right.options.offered)
+        left.options.set_ticked("extra:off: hit+1", True)
+        self.assertEqual(left.side().extra_effects, ["off: hit+1"])
+        self.assertIn("unknown roll", left.options.add_extra("off: hitt+1"))   # a misspelt one is refused
+        self.assertTrue(left.options.extra_note.isVisible() or not left.isVisible())
+        self.assertEqual(left.options.add_extra("off:  S add 2"), "")         # one written in UWUr's DSL
+        self.assertEqual(left.side().extra_effects, ["off: hit+1", "off: S add 2"])
+        self.assertTrue(self.again())
+        self.assertIn("Extra: off: S add 2", win.results.status.text())
+        win.swap()                                                           # it stays with its list
+        self.assertIn("off: S add 2", win.right.options.custom)
+        self.assertIn("extra:off: S add 2", win.right.options.ticked)
+        win.swap()
 
     def test_characters_order_and_the_precision_target(self):
         win = self.win

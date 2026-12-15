@@ -2,9 +2,10 @@
 
 A plan says whether a unit takes part, which of its weapons fire, and its tests. A test is a selection
 among what UWUr offers the unit in its matchups (uwur.api.SituationOptions, shown by
-command_center.ui.options): board states, optional rules used, rule choices, stratagems; and for an
-attacker the distance to its target and the phases the test runs in. What a test selects that a phase
-doesn't offer is left out of the test in that phase.
+command_center.ui.options): the units of its list supporting it, board states, optional rules used, rule
+choices, stratagems; extra effects (in UWUr's DSL); and for an attacker the distance to its target and the
+phases the test runs in. What a test selects that a phase doesn't offer is left out of the test in that
+phase.
 
 Unticking a unit deletes its tests; ticking it again starts from a single test with nothing selected.
 Tests saved before UWUr (packages of hand-picked modifiers) can't be read, and are dropped.
@@ -16,7 +17,7 @@ from dataclasses import asdict, dataclass, field, fields, replace
 from pathlib import Path
 
 from command_center import config
-from command_center.rules_text import flag_side, humanize
+from command_center.rules_text import extra_label, humanize, offers_flag
 
 ATTACKER, DEFENDER = "attacker", "defender"
 SHOOTING, FIGHT = "shooting", "fight"
@@ -33,12 +34,14 @@ class TestPackage:
     choices: dict[str, str | list[str]] = field(default_factory=dict)     # rule -> option(s) chosen
     distance: float | None = None                          # attacker: inches to the target (None: in range)
     phases: list[str] = field(default_factory=list)        # attacker: phases it runs in; defender: unused
+    support: list[str] = field(default_factory=list)       # labels of the list's units lending it their rules
+    extra: list[str] = field(default_factory=list)         # extra effects, in UWUr's DSL ("off: hit+1")
 
     def key(self) -> tuple:
         """What the test does, whatever the order it was ticked in (the phases aside)."""
         return (tuple(sorted(self.flags)), tuple(sorted(self.rules)), tuple(sorted(self.stratagems)),
                 tuple(sorted((k, tuple(v) if isinstance(v, list) else v) for k, v in self.choices.items())),
-                self.distance)
+                self.distance, tuple(sorted(self.support)), tuple(sorted(self.extra)))
 
     def same_as(self, other: "TestPackage") -> bool:
         return self.key() == other.key() and set(self.phases) == set(other.phases)
@@ -48,18 +51,22 @@ class TestPackage:
         return not any(self.key())
 
     def label(self) -> str:
-        """"Remained stationary, Command Re-Roll, Combat Doctrines: devastator, at 12"" """
-        parts = [humanize(f) for f in self.flags] + [humanize(r) if r == r.lower() else r for r in self.rules]
+        """"with Incursor Squad, Remained stationary, Command Re-Roll, Combat Doctrines: devastator, +1 to hit,
+        at 12"" """
+        parts = [f"with {u}" for u in self.support]
+        parts += [humanize(f) for f in self.flags] + [humanize(r) if r == r.lower() else r for r in self.rules]
         parts += self.stratagems
         for rule, v in self.choices.items():
             parts.append(f"{rule}: {', '.join(humanize(x) for x in (v if isinstance(v, list) else [v]))}")
+        parts += [extra_label(e) for e in self.extra]
         if self.distance is not None:
             parts.append(f'at {self.distance:g}"')
         return ", ".join(parts) or NOTHING
 
     def within(self, offered: set[str]) -> "TestPackage":
-        """The test without what `offered` (offered_keys of a phase) doesn't have."""
-        return replace(self, flags=[f for f in self.flags if f"flag:{f}" in offered],
+        """The test without what `offered` (offered_keys of a phase) doesn't have; its extra effects are its own."""
+        return replace(self, support=[u for u in self.support if f"support:{u}" in offered],
+                       flags=[f for f in self.flags if f"flag:{f}" in offered],
                        rules=[r for r in self.rules if f"rule:{r}" in offered],
                        stratagems=[s for s in self.stratagems if f"strat:{s}" in offered],
                        choices={k: v for k, v in self.choices.items() if f"choice:{k}" in offered})
@@ -72,12 +79,14 @@ class TestPackage:
         return cls(**{k: v for k, v in d.items() if k in known})
 
 
-def offered_keys(opts, role: str) -> set[str]:
-    """What a side is offered in a matchup (uwur.api.SituationOptions), as test keys: "flag:…", "rule:…",
-    "strat:…", "choice:…"."""
+def offered_keys(opts, role: str, support=(), helpers=()) -> set[str]:
+    """What a side is offered in a matchup (uwur.api.SituationOptions), and the labels of the units that can
+    support it, as test keys: "flag:…", "rule:…", "strat:…", "choice:…", "support:…". helpers: the names of
+    the units supporting it in opts (the states only their rules test are its own: rules_text.offers_flag)."""
     if opts is None:
         return set()
-    return ({f"flag:{f}" for f in opts.flags if flag_side(f) == role}
+    return ({f"flag:{f}" for f, tested in opts.flags.items() if offers_flag(role, f, tested, helpers)}
+            | {f"support:{u}" for u in support}
             | {f"rule:{r}" for r in opts.optional.get(role, [])}
             | {f"strat:{s}" for s in opts.stratagems.get(role, [])}
             | {f"choice:{c}" for c in opts.choices.get(role, {})})

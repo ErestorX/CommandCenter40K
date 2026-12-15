@@ -112,10 +112,21 @@ rather than just an average.
   to the target: weapons out of range don't fire, and half-range rules apply when close enough.
   Hover an option to read its rule (a stratagem's cost and timing too). The numbers update as
   you tick.
+- Other units of the same list can help: each side lists the units whose auras and abilities
+  can change this fight (the Incursors' *Divinator-class Auspexes*, a Warboss's aura...). Tick
+  one and its rules join the duel, taken to be within range; what they need (a target they
+  have *scanned*, an ability being used) then shows with the other options.
+- **Extra effects** add what the list can't give: a buff from outside it, or a "what if". Tick a
+  ready-made one (*+1 to hit*, *re-roll hit rolls of 1*, *[LETHAL HITS]*, *-1 Damage*, *Feel No
+  Pain 5+*...) or write your own in UWUr's rules language (`off: hit+1, AP improve 1`,
+  `def: core Feel No Pain 5+`).
 - Untick weapons you wouldn't fire, drag the attacker's weapons to change the order they fire
-  in, and drag the defender's models to change who takes the wounds first (characters after the
-  others, in the order you choose), and pick the character Precision attacks go to. The table
-  under the chart follows the firing order; hover a weapon to see the rules applied to it.
+  in, and drag the defender's models to change who takes the wounds first, model by model
+  (identical models share a row: the Intercessor with the grenade launcher has one of its own),
+  and pick the character Precision attacks go to. After each duel the defender's table shows
+  the order UWUr used (the rules keep models of one profile together, and characters last) and
+  each model's chance to survive. The table under the chart follows the firing order; hover a
+  weapon to see the rules applied to it.
 - The little eye icons open the army's rules, detachments and stratagems, or a unit's
   abilities, each saying whether the simulation applies it fully, in part or not.
 
@@ -123,8 +134,8 @@ rather than just an average.
 
 The Auspex, for whole armies. Tick the units you care about, give each a few "tests" (a
 selection among what the Auspex would offer it: *remained stationary and Command Re-Roll*, *in
-cover*, *charged, at 6"*...), press **Cogitate**, and it plays every attacker test against every
-defender test.
+cover*, *charged, at 6"*, *with the Incursor Squad, scanned*, *+1 to hit*...), press **Cogitate**,
+and it plays every attacker test against every defender test.
 
 ![Engagement Optimizer](assets/screenshots/engagement-optimizer.png)
 

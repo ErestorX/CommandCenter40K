@@ -1,25 +1,30 @@
-"""What UWUr says matters for one side of a matchup, as tick boxes and drop-downs: board states, optional
-rules, rule choices and stratagems (uwur.api.SituationOptions). The Armies Auspex shows it for a duel, the
-Engagement Optimizer to make a unit's tests of it.
+"""What UWUr says matters for one side of a matchup, as tick boxes and drop-downs: the units of its list that
+can support it (uwur.api.Engine.support_options), board states, optional rules, rule choices and stratagems
+(uwur.api.SituationOptions), and extra effects (ready-made or written in UWUr's DSL). The Armies Auspex shows
+it for a duel, the Engagement Optimizer to make a unit's tests of it.
 
 What is ticked or chosen is kept when the options are shown again (another unit, another phase), for as
 long as it is offered; what is no longer offered is remembered, and not used. Hovering an option shows the
 text of its rule (a RuleIndex of the sides' rules: rule_index)."""
 from __future__ import annotations
 
+from html import escape
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QHBoxLayout, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLineEdit, QScrollArea, QVBoxLayout, QWidget
 
-from command_center.rules_text import flag_side, humanize, rule_tooltip, tooltip
-from command_center.ui.widgets import Combo, Tick, label
+from command_center.rules_text import (EXTRA_PRESETS, LENT, extra_label, extra_problem, humanize, offers_flag,
+                                       rule_tooltip, tooltip)
+from command_center.ui.widgets import Combo, Tick, button, label, restyle
 
 if TYPE_CHECKING:
-    from uwur.api import SituationOptions
+    from uwur.api import SituationOptions, SupportOption
 
 NO_CHOICE = "—"                  # a rule choice not made
 CORE_STATE = "A board state the core rules use."
+SCOPE = {"friendly": "helps this unit", "enemy": "hinders its opponent", "friendly/enemy": "helps this unit, "
+         "hinders its opponent"}
 
 
 class RuleIndex:
@@ -47,9 +52,14 @@ class RuleIndex:
                     self._used.setdefault(c.name[5:], (rule, source))
 
     def get(self, name: str):
-        """(rule, where it comes from), or None."""
+        """(rule, where it comes from), or None. A rule a supporting unit lends is found by its own name, from
+        that unit."""
         keys = self._keys(name)
-        return next((table[k] for table in (self._by, self._used) for k in keys if k in table), None)
+        found = next((table[k] for table in (self._by, self._used) for k in keys if k in table), None)
+        if found is None and (m := LENT.match(name)):
+            rule, _ = self.get(m.group(1)) or (None, "")
+            return (rule, m.group(2)) if rule is not None else None
+        return found
 
     def part(self, name: str) -> str:
         """A rule's tooltip part (its name alone when it isn't known)."""
@@ -74,17 +84,35 @@ def rule_index(engine, sides) -> RuleIndex:
     return index
 
 
+def support_tooltip(option: "SupportOption", rules: RuleIndex) -> str:
+    """What a supporting unit lends: each rule, what it does for the unit, its range and its text."""
+    parts = [f"<b>{escape(option.name)}</b>: taken to be within range of its auras."]
+    for lr in option.rules:
+        how = [SCOPE.get(lr.scope, lr.scope)]
+        if lr.range:
+            how.append(f'within {lr.range}"')
+        if lr.optional:
+            how.append("optional: tick it in Optional rules")
+        if lr.flags:
+            how.append("needs " + ", ".join(humanize(f) for f in lr.flags))
+        parts.append(f"<i>{escape(' · '.join(how))}</i><br>" + rules.part(lr.name))
+    return tooltip(*parts)
+
+
 class OptionsBox(QScrollArea):
     """One side's options. `changed` is emitted with the key of what the user changed ("flag:attacker.charged",
-    "rule:<optional rule>", "strat:<stratagem>", "choice:<rule>")."""
+    "rule:<optional rule>", "strat:<stratagem>", "choice:<rule>", "support:<unit label>", "extra:<effect>").
+    A supporting unit lends its rules to the duel: the options to show are UWUr's for the side with it."""
 
     changed = Signal(str)
 
     def __init__(self, role: str):
         super().__init__()
         self.role = role
-        self.ticked: set[str] = set()                # "flag:…", "rule:…", "strat:…"
+        self.ticked: set[str] = set()                # "flag:…", "rule:…", "strat:…", "support:…", "extra:…"
         self.chosen: dict[str, str | list[str]] = {}
+        self.custom: list[str] = []                  # extra effects the user wrote, besides the presets
+        self.support_offers: list[tuple[str, "SupportOption"]] = []     # (unit label, what it can lend)
         self.offered: set[str] = set()               # what is shown now
         self._ticks: dict[str, Tick] = {}            # its tick box, by key
         self.setWidgetResizable(True)
@@ -111,11 +139,32 @@ class OptionsBox(QScrollArea):
     def selections(self) -> dict[str, str | list[str]]:
         return {r: v for r, v in self.chosen.items() if f"choice:{r}" in self.offered and v not in (NO_CHOICE, [], "")}
 
-    def set_selected(self, flags=(), rules=(), stratagems=(), choices=None):
+    def support(self) -> list[str]:
+        """The labels of the supporting units ticked (of those offered), in the list's order."""
+        return [lab for lab, _ in self.support_offers if f"support:{lab}" in self.ticked]
+
+    def extras(self) -> list[str]:
+        """The extra effects ticked, in UWUr's DSL."""
+        return [e for e in self._extra_offers() if f"extra:{e}" in self.ticked]
+
+    def helpers(self) -> list[str]:
+        """The names of the units ticked to support this one, as UWUr names the rules they lend."""
+        return [o.name for lab, o in self.support_offers if f"support:{lab}" in self.ticked]
+
+    def _extra_offers(self) -> list[str]:
+        return [e for _, e in EXTRA_PRESETS.get(self.role, [])] + self.custom
+
+    def set_support(self, offers: list[tuple[str, "SupportOption"]]):
+        """The units that can support this one (shown with the next show_options)."""
+        self.support_offers = list(offers)
+
+    def set_selected(self, flags=(), rules=(), stratagems=(), choices=None, support=(), extras=()):
         """Tick and choose these, and nothing else (none: clear it all)."""
         self.ticked = ({f"flag:{f}" for f in flags} | {f"rule:{r}" for r in rules}
-                       | {f"strat:{s}" for s in stratagems})
+                       | {f"strat:{s}" for s in stratagems} | {f"support:{u}" for u in support}
+                       | {f"extra:{e}" for e in extras})
         self.chosen = dict(choices or {})
+        self.custom += [e for e in extras if e not in self._extra_offers()]
         if self._last is not None:
             self.show_options(self._last)
 
@@ -146,7 +195,17 @@ class OptionsBox(QScrollArea):
             self._ticks[key] = t
             col.addWidget(t)
 
-        flags = [f for f in opts.flags if flag_side(f) == role]
+        if self.support_offers:
+            section("Supporting units (lend their auras and abilities)")
+            for lab, option in self.support_offers:
+                self.offered.add(f"support:{lab}")
+                t = Tick(lab)
+                t.setChecked(f"support:{lab}" in self.ticked)
+                t.setToolTip(support_tooltip(option, rules))
+                t.toggled.connect(lambda on, key=f"support:{lab}": self.set_ticked(key, on))
+                self._ticks[f"support:{lab}"] = t
+                col.addWidget(t)
+        flags = [f for f in opts.flags if offers_flag(role, f, opts.flags[f], self.helpers())]
         if flags:
             section("Board state")
             for f in flags:
@@ -198,8 +257,50 @@ class OptionsBox(QScrollArea):
             for s in strats:
                 tick(f"strat:{s}", s, rules.part(s))
         if not self.offered:
-            col.addWidget(label("Nothing to choose for this unit here.", "muted", wrap=True))
+            col.addWidget(label("UWUr offers nothing to choose for this unit here.", "muted", wrap=True))
+        section("Extra effects (a buff from outside the list, or a what if)")
+        for effect in self._extra_offers():
+            tick(f"extra:{effect}", extra_label(effect),
+                 f"<b>{escape(extra_label(effect))}</b><br>In UWUr's rules language: <code>{escape(effect)}</code>")
+        self._add_extra_row(col)
         col.addStretch(1)
+
+    def _add_extra_row(self, col):
+        """A line to write another extra effect in UWUr's DSL."""
+        row = QHBoxLayout()
+        row.setSpacing(4)
+        self.extra_edit = edit = QLineEdit()
+        edit.setPlaceholderText("off: reroll hit ones" if self.role == "attacker" else "def: hit-1")
+        edit.setToolTip(tooltip("An effect in UWUr's rules language (its docs/encoding.md): <code>off:</code> this "
+                                "unit's attacks, <code>def:</code> the attacks against it, <code>self:</code> its "
+                                "characteristics. E.g. <code>off: hit+1, AP improve 1</code>, "
+                                "<code>def: core Feel No Pain 5+</code>, <code>self: InSv best 4</code>."))
+        edit.returnPressed.connect(self.add_extra)
+        edit.textEdited.connect(lambda _t: (restyle(edit, state=None), self.extra_note.setVisible(False)))
+        row.addWidget(edit, 1)
+        row.addWidget(button("Add", self.add_extra))
+        col.addLayout(row)
+        self.extra_note = label("", "warn", wrap=True)
+        self.extra_note.setVisible(False)
+        col.addWidget(self.extra_note)
+
+    def add_extra(self, text: str | None = None) -> str:
+        """Add the extra effect written (or given), ticked. Why it can't be ("" when it was added)."""
+        effect = " ".join((self.extra_edit.text() if text is None else text).split())
+        if not effect:
+            return "nothing written"
+        problem = extra_problem(effect)
+        if problem:
+            restyle(self.extra_edit, state="bad")
+            self.extra_note.setText(f"UWUr can't use this: {problem}")
+            self.extra_note.setVisible(True)
+            return problem
+        if effect not in self._extra_offers():
+            self.custom.append(effect)
+        self.ticked.add(f"extra:{effect}")
+        self.show_options(self._last)
+        self.changed.emit(f"extra:{effect}")
+        return ""
 
     # ---------------- changed by the user (or a test) ----------------
     def set_ticked(self, key: str, on: bool):

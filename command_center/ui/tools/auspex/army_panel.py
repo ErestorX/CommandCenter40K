@@ -1,7 +1,8 @@
 """One side of the Armies Auspex window: an army, its selected unit (with the characters the list attaches
 to it), and role-specific options: the weapons in firing order for the attacker, the wound allocation order
-for the defender, and for both what UWUr says matters in this matchup (board states, optional rules, rule
-choices, stratagems)."""
+for the defender (model by model, with each one's chance to survive), and for both what UWUr says matters in
+this matchup (the list's units that can support this one, board states, optional rules, rule choices,
+stratagems) and extra effects."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -14,10 +15,10 @@ from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
 from command_center.ui.theme import C
 from command_center.ui.views.rules import show_list_rules, show_unit_rules
-from command_center.ui.widgets import Combo, EyeButton, Panel, Table, button, label
+from command_center.ui.widgets import Combo, EyeButton, Panel, Table, button, label, pct
 
 if TYPE_CHECKING:
-    from uwur.api import SituationOptions
+    from uwur.api import DuelResult, SituationOptions
 
     from command_center.ui.tools.auspex.window import AuspexWindow
 
@@ -36,11 +37,14 @@ class ArmyPanel(Panel):
         self.options = OptionsBox(role)
         self.options.ticked = set((state or {}).get("ticked", ()))
         self.options.chosen = dict((state or {}).get("chosen", {}))
+        self.options.custom = list((state or {}).get("custom", []))
         self.options.changed.connect(self._option_changed)
         self.weapon_order: list[str] = []            # weapon names, in firing order
         self.checked: dict[tuple[str, str], bool] = {}      # (weapon, profile) -> fires
         self.choices = []                            # uwur WeaponChoice of the phase, as the table shows them
-        self.order: list[str] = []                   # defender: model types, in allocation order
+        self.rows: dict[str, list] = {}              # defender: allocation rows (identical models), by key
+        self.order: list[str] = []                   # defender: the rows, in allocation order
+        self.chosen_order = False                    # defender: the user ordered them (else UWUr's order)
         attacker = role == "attacker"
 
         col = QVBoxLayout(self)
@@ -110,14 +114,28 @@ class ArmyPanel(Panel):
 
     # ---------------- the unit ----------------
     def side(self, full: bool = True):
-        """The selected unit as a side of the matchup: with what is ticked and chosen in this panel (full),
-        or as the list has it."""
+        """The selected unit as a side of the matchup, with the units ticked to support it: with all else
+        ticked and chosen in this panel (full), or as the list has it."""
         if self.index is None:
             return None
-        if not full:
-            return self.army.side(self.index)
         o = self.options
-        return self.army.side(self.index, stratagems=o.stratagems(), selections=o.selections(), activated=o.activated())
+        support = [self.army.labels.index(lab) for lab in o.support() if lab in self.army.labels]
+        if not full:
+            return self.army.side(self.index, support=support)
+        side = self.army.side(self.index, stratagems=o.stratagems(), selections=o.selections(),
+                              activated=o.activated(), support=support)
+        side.extra_effects = o.extras()
+        return side
+
+    def support_offers(self, phase: str) -> list:
+        """The units of the list UWUr says can support this one in the phase: (label, uwur SupportOption)."""
+        if self.index is None:
+            return []
+        try:
+            found = self.engine.support_options(self.army.spec, self.index, self.role, phase)
+        except ValueError:
+            return []
+        return [(self.army.labels[o.unit], o) for o in found]
 
     def flags(self) -> set[str]:
         return set(self.options.flags())
@@ -131,7 +149,8 @@ class ArmyPanel(Panel):
         return self.army.labels[self.index] if self.index is not None else ""
 
     def state(self) -> dict:
-        return {"unit": self.index, "ticked": sorted(self.options.ticked), "chosen": dict(self.options.chosen)}
+        return {"unit": self.index, "ticked": sorted(self.options.ticked), "chosen": dict(self.options.chosen),
+                "custom": list(self.options.custom)}
 
     def on_unit(self):
         """The unit selected in the table becomes this side's unit."""
@@ -231,6 +250,9 @@ class ArmyPanel(Panel):
         self.options.show_options(opts, rules)
 
     def _option_changed(self, key: str):
+        if key.startswith("support:"):
+            self.win.unit_changed()             # what it lends changes what the matchup offers
+            return
         if key.startswith("flag:"):
             self.win.refresh_weapons()          # [CLOSE-QUARTERS] weapons follow "engaged"
         self.win.schedule()
@@ -241,7 +263,10 @@ class ArmyPanel(Panel):
         col = QVBoxLayout(box)
         col.setContentsMargins(6, 6, 6, 6)
         col.setSpacing(4)
-        self.alloc_tree = Table([("i", "#"), ("m", "Models"), ("sv", "Save"), ("w", "W")], [30, -170, 70, 36], rows=3)
+        self.alloc_tree = Table([("i", "#"), ("m", "Models"), ("sv", "Save"), ("w", "W"), ("left", "Survives")],
+                                [30, -150, 64, 32, 70], rows=3)
+        self.alloc_tree.headerItem().setToolTip(4, "Each model's chance to be alive after the attacks (simulated); "
+                                                   "for a row of several, how many are left on average")
         self.alloc_tree.allow_reorder()
         self.alloc_tree.reordered.connect(self._reordered)
         col.addWidget(self.alloc_tree, 1)
@@ -256,47 +281,65 @@ class ArmyPanel(Panel):
         row.addStretch(1)
         row.addWidget(button("Reset order", self._reset_order))
         col.addLayout(row)
-        col.addWidget(label("CHARACTER models (★) come after the others, whatever the order: drag them to order them "
-                            "among themselves.", "muted", wrap=True))
+        note = label("After each duel: the order UWUr used, as the rules allow (hover for more).", "muted", wrap=True)
+        note.setToolTip("A row is one model, or identical ones. Models of one profile (W, Sv, invulnerable save) are "
+                        "allocated together, a wounded one first; CHARACTERs (★) come last.")
+        col.addWidget(note)
         return box
 
     def _fill_allocation(self, built, reset=True):
-        """The unit's model types: the others than CHARACTERs, the most numerous first and single models
-        after; then the CHARACTERs, in the list's order."""
-        kinds: dict[str, list] = {}
-        for m in built.unit.models:
-            kinds.setdefault(m.name.split("#")[0], []).append(m)
-        self._kinds = kinds
-        default = self._characters_last(sorted(kinds, key=lambda k: -len(kinds[k])))
-        if reset or sorted(self.order) != sorted(default):
-            self.order = default
+        """The unit's models in rows, CHARACTERs last; UWUr's order is shown after the first duel."""
+        self.rows = model_rows(built.unit.models)
+        if reset or sorted(self.order) != sorted(self.rows):
+            self.order = self._characters_last(list(self.rows))
+            self.chosen_order = False
         self._show_allocation()
         chars = [k for k in self.order if self._is_character(k)]
         chosen = self.prec_box.currentData()
         self.prec_box.clear()
         self.prec_box.addItem("UWUr's choice" if chars else "No CHARACTER", None)
         for k in chars:
-            self.prec_box.addItem(k, k)
+            self.prec_box.addItem(k, self.rows[k][0].name)
         self.prec_box.setEnabled(bool(chars))
-        if chosen in chars:
+        if chosen is not None and self.prec_box.findData(chosen) > 0:
             self.prec_box.setCurrentIndex(self.prec_box.findData(chosen))
 
-    def _is_character(self, kind: str) -> bool:
-        return self._kinds[kind][0].is_character
+    def _is_character(self, key: str) -> bool:
+        return self.rows[key][0].is_character
 
     def _characters_last(self, order: list[str]) -> list[str]:
-        """The same order, CHARACTER types moved after the others (as UWUr allocates)."""
+        """The same order, CHARACTER rows moved after the others (as UWUr allocates)."""
         return [k for k in order if not self._is_character(k)] + [k for k in order if self._is_character(k)]
 
-    def _show_allocation(self):
+    def _show_allocation(self, alive: dict[str, float] | None = None):
+        """The rows in order; alive: each model's chance to survive (sim["alive"] of the last duel)."""
         t = self.alloc_tree
         t.clear_rows()
-        for i, kind in enumerate(self.order):
-            m = self._kinds[kind][0]
+        for i, key in enumerate(self.order):
+            models = self.rows[key]
+            m, n = models[0], len(models)
             inv = m.stat("InSv")
-            t.add_row((i + 1, ("★ " if m.is_character else "") + f"{kind} ×{len(self._kinds[kind])}",
-                       f'{m.stat("Sv")}+' + (f" / {inv}++" if inv else ""), m.stat("W")), key=kind,
+            left = ""
+            if alive and all(x.name in alive for x in models):
+                kept = sum(alive[x.name] for x in models)
+                left = pct(kept) if n == 1 else f"{kept:.1f} of {n}"
+            t.add_row((i + 1, ("★ " if m.is_character else "") + key + (f" ×{n}" if n > 1 else ""),
+                       f'{m.stat("Sv")}+' + (f" / {inv}++" if inv else ""), m.stat("W"), left), key=key,
                       color=C["def"] if m.is_character else None)
+
+    def show_result(self, r: "DuelResult"):
+        """After a duel: the rows in the order UWUr allocated to them, and each model's chance to survive."""
+        if self.role != "defender" or not self.rows:
+            return
+        where = {m.name: key for key, models in self.rows.items() for m in models}
+        used: list[str] = []
+        for x in r.defender.get("instances", []):
+            key = where.get(x["name"])
+            if key is not None and key not in used:
+                used.append(key)
+        if sorted(used) == sorted(self.order):          # the same unit's
+            self.order = used
+            self._show_allocation((r.sim or {}).get("alive"))
 
     def _reset_order(self):
         built = self.built()
@@ -305,16 +348,20 @@ class ArmyPanel(Panel):
             self.win.schedule()
 
     def _reordered(self):
-        """A row was dragged: the table's order, CHARACTER types put back after the others."""
+        """A row was dragged: the table's order, CHARACTER rows put back after the others; UWUr is given it."""
         self.order = self._characters_last(self.alloc_tree.keys())
+        self.chosen_order = True
         self._show_allocation()
         self.win.schedule()
 
     def allocation(self) -> list[str]:
-        return list(self.order) if self.role == "defender" else []
+        """The models' names in the order the user chose (none: UWUr's own order)."""
+        if self.role != "defender" or not self.chosen_order:
+            return []
+        return [m.name for key in self.order for m in self.rows[key]]
 
     def precision_target(self) -> str | None:
-        """The CHARACTER model type [PRECISION] attacks go to first (None: UWUr's choice)."""
+        """The CHARACTER model [PRECISION] attacks go to first (None: UWUr's choice)."""
         return self.prec_box.currentData() if self.role == "defender" else None
 
     # ---------------- weapons (attacker only) ----------------
@@ -406,3 +453,34 @@ class ArmyPanel(Panel):
         self._show_weapons()
         self.win.schedule()
 
+
+def model_label(name: str) -> str:
+    """A model's name as shown: "Lieutenant#0" -> "Lieutenant 1"."""
+    kind, _, i = name.partition("#")
+    return f"{kind} {int(i) + 1}" if i.isdigit() else name
+
+
+def model_rows(models) -> dict[str, list]:
+    """A unit's models (uwur ModelInstance) in rows for the allocation order: identical ones (one model type,
+    the same wargear) together, each CHARACTER on its own. A row's key names it: its model type, with the
+    wargear that sets it apart when the type has several rows ("Intercessor (Astartes Grenade Launcher)"),
+    or a CHARACTER's number ("Lieutenant 2")."""
+    groups: dict[tuple, list] = {}
+    for m in models:
+        gear = tuple(sorted({w.name for w in m.weapons} | {r.name for r in m.rules}))
+        groups.setdefault((m.name.split("#")[0], m.name if m.is_character else gear), []).append(m)
+    rows: dict[str, list] = {}
+    for (kind, which), found in groups.items():
+        others = [g for k, g in groups if k == kind and g != which]
+        if not others:
+            key = kind
+        elif found[0].is_character:
+            key = model_label(which)
+        else:
+            own = [x for x in which if not all(x in o for o in others if isinstance(o, tuple))]
+            key = f"{kind} ({', '.join(own) or 'basic'})"
+        n, base = 2, key
+        while key in rows:
+            key, n = f"{base} {n}", n + 1
+        rows[key] = found
+    return rows

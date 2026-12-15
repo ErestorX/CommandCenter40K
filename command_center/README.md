@@ -201,8 +201,15 @@ applies the units' own rules, their army's and their detachment's. Each side's p
 what `engine.options` says matters in this matchup (`ui/options.py`): the board states its rules
 test (attacker's states on the attacker's side, the target's on the defender's), its optional
 rules being used, its rules' choices and the stratagems that change the attack; hovering one
-shows its rule's text (`options.RuleIndex`: the sides' rules in play and stratagems, by name, and
-an optional step by the rule testing it). What is ticked
+shows its rule's text (`options.RuleIndex`: the sides' rules in play and stratagems, by name, an
+optional step by the rule testing it, and a lent rule from its unit). Above them, the units of
+the side's list that `engine.support_options` says can change this fight: ticked, they go in
+`Side.support` (no distance: within any aura range) and the options are asked again, with what
+they lend (UWUr names a lent rule "<rule> (<unit>)"); a board state only lent rules test goes
+with the side they support (`rules_text.offers_flag`: the attacker's Incursors scan the target).
+Below them, extra effects (`Side.extra_effects`, UWUr's DSL): ready-made ones per side
+(`rules_text.EXTRA_PRESETS`) and the user's own, checked first (`rules_text.extra_problem`: the
+DSL's parser takes any word for a roll or a characteristic). What is ticked
 is kept when the unit or the phase changes, and used for as long as it is offered. The distance
 to the target (`∞` by default: in range, but in no half-range or "within X" band) leaves out
 weapons out of range and brings half-range rules in.
@@ -210,12 +217,13 @@ weapons out of range and brings half-range rules in.
 The attacker's weapons are `engine.weapons`' for the phase (a [CLOSE-QUARTERS] weapon is off by
 default while the unit isn't engaged and has others); one profile of a weapon fires at a time.
 They fire in the order of the attacker's table (drag to reorder, "Reset order" for UWUr's
-order): each one's damage is allocated before the next one's. The defender orders its model
-types for wound allocation (`Conditions.allocation`), CHARACTER types after the others (a drag
-puts them back there) and ordered among themselves, and picks the CHARACTER type [PRECISION]
-attacks go to first (`Conditions.precision_target`; none: UWUr's choice). Ordering single models
-within a type, and following which models survive, are requested from UWUr
-(`docs/requests-command-center.md` in UWUr). Results: expected damage, models slain and the
+order): each one's damage is allocated before the next one's. The defender's models are rows
+for wound allocation (`army_panel.model_rows`: identical models together, each CHARACTER alone);
+once the user drags one, UWUr is given every model's name in that order (`Conditions.allocation`,
+CHARACTERs after the others), else its own order is used. After each duel the rows follow the
+order UWUr used (`defender["instances"]`: 05.03 keeps the models of one profile together) and
+show each model's chance to survive (`sim["alive"]`). The [PRECISION] target is a CHARACTER
+model (`Conditions.precision_target`; none: UWUr's choice). Results: expected damage, models slain and the
 chance to destroy the unit (with the points removed), the distribution of models slain, and a
 line per weapon (UWUr's expected attacks, hits, wounds, unsaved, damage), in firing order, its
 tooltip the rules UWUr applied.
@@ -265,8 +273,11 @@ used **together**, as one test; add as many tests as you like, and click a saved
 it again and make another from it. An attacker test also has a distance and says which phases
 it runs in (Shooting, Fight or both); in each phase a test keeps only what that phase offers
 (*remained stationary* in the Fight phase is dropped), which can make two tests the same: they
-are then run once. Ticking a unit gives it a test with nothing selected; unticking it deletes
-all its tests. Tests saved before UWUr (hand-picked modifiers) are dropped when read.
+are then run once. A test can also have supporting units (by their label in the list; the
+options shown are then those with what they lend, `OptimizerWindow.unit_options(..., support)`)
+and extra effects; the sweep puts them in the duel's sides (`AttackerSpec.helpers`). Ticking a
+unit gives it a test with nothing selected; unticking it deletes all its tests. Tests saved
+before UWUr (hand-picked modifiers) are dropped when read.
 
 Every attacker test (in each of its phases) is run against every defender test, each a UWUr
 duel (`analysis/sweep.py`), in worker processes with an engine each (or on one thread with

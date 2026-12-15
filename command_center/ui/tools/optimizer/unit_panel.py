@@ -1,6 +1,7 @@
 """One side of the Engagement Optimizer: an army list with include toggles, the selected unit's details, and
-its tests: selections among what UWUr offers the unit in its matchups (board states, optional rules, rule
-choices, stratagems; and for an attacker, the distance and the phases)."""
+its tests: selections among what UWUr offers the unit in its matchups (the units of its list supporting it,
+board states, optional rules, rule choices, stratagems; extra effects; and for an attacker, the distance and
+the phases)."""
 from __future__ import annotations
 
 from typing import TYPE_CHECKING
@@ -178,8 +179,15 @@ class UnitPlanPanel(Panel):
                                      color=C["def"] if m.is_character else None)
         if self.role == ATTACKER:
             self._refresh_weapons()
-        self.options.show_options(self.win.unit_options(self.role, self.index), self.win.unit_rules(self.role, self.index))
+        self.options.set_support(self.win.unit_support(self.role, self.index))
+        self._show_options()
         self._refresh_tests()
+
+    def _show_options(self):
+        """What UWUr offers the unit, with what the units ticked to support it lend."""
+        o = self.options
+        o.show_options(self.win.unit_options(self.role, self.index, support=tuple(o.support())),
+                       self.win.unit_rules(self.role, self.index))
 
     def _show_rules(self):
         if self.index is not None:
@@ -236,7 +244,7 @@ class UnitPlanPanel(Panel):
                             "muted", wrap=True))
         col.addSpacing(4)
         self.options = OptionsBox(self.role)
-        self.options.changed.connect(lambda _key: self._refresh_draft())
+        self.options.changed.connect(self._option_changed)
         col.addWidget(self.options, 3)
         col.addSpacing(4)
 
@@ -291,14 +299,22 @@ class UnitPlanPanel(Panel):
         except ValueError:
             return None
 
+    def _option_changed(self, key: str):
+        if key.startswith("support:") and self.index is not None:
+            self._show_options()
+        self._refresh_draft()
+
     def draft(self) -> TestPackage:
         """The test as ticked."""
         o = self.options
         phases = [ph for ph, tick in self.phase_ticks.items() if tick.isChecked()]
-        return TestPackage(o.flags(), o.activated(), o.stratagems(), o.selections(), self.distance(), phases)
+        return TestPackage(o.flags(), o.activated(), o.stratagems(), o.selections(), self.distance(), phases,
+                           o.support(), o.extras())
 
     def _clear_draft(self):
         self.options.set_selected()
+        if self.index is not None:
+            self._show_options()
         if self._range_box is not None:
             self._range_box.setCurrentIndex(0)
         self._refresh_draft()
@@ -343,7 +359,8 @@ class UnitPlanPanel(Panel):
     def load_test(self, row: int):
         """Tick a saved test's selections again, to make another from it."""
         pkg = self.plan(self.index).tests[row]
-        self.options.set_selected(pkg.flags, pkg.rules, pkg.stratagems, pkg.choices)
+        self.options.set_selected(pkg.flags, pkg.rules, pkg.stratagems, pkg.choices, pkg.support, pkg.extra)
+        self._show_options()                    # with what its supporting units lend
         if self._range_box is not None:
             self._range_box.setEditText(ArmyPanel.RANGE_ANY if pkg.distance is None else f'{pkg.distance:g}"')
         for ph, tick in self.phase_ticks.items():

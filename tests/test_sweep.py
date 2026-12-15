@@ -7,7 +7,7 @@ from dataclasses import replace
 from pathlib import Path
 from types import SimpleNamespace
 
-from uwur.api import Engine, Side, SituationOptions
+from uwur.api import Engine, Side, SituationOptions, UnitSpec
 
 from command_center.analysis.plan import (ATTACKER, DEFENDER, FIGHT, NOTHING, SHOOTING, PlanStore, TestPackage, UnitPlan,
                                           active_weapons, offered_keys, test_count, weapon_key)
@@ -45,6 +45,9 @@ class TestPackageTest(unittest.TestCase):
         self.assertEqual(t.label(), 'Remained stationary, Force Dome, Command Re-Roll, Combat Doctrines: Devastator, '
                                     'Voice of Command: Take aim, First rank, at 12"')
         self.assertEqual(TestPackage().label(), NOTHING)
+        t = TestPackage(["target.scanned"], support=["Incursor Squad"], extra=["off: hit+1", "off: S add 2"])
+        self.assertEqual(t.label(), "with Incursor Squad, Scanned, +1 to hit, off: S add 2")
+        self.assertFalse(t.same_as(TestPackage(["target.scanned"], support=["Incursor Squad"])))
 
     def test_what_a_phase_does_not_offer_is_left_out(self):
         t = TestPackage(["attacker.remained_stationary", "attacker.charged"], ["Force Dome"], ["Fire Overwatch"],
@@ -52,6 +55,9 @@ class TestPackageTest(unittest.TestCase):
         fight = t.within({"flag:attacker.charged", "rule:Force Dome", "choice:Combat Doctrines"})
         self.assertEqual((fight.flags, fight.rules, fight.stratagems), (["attacker.charged"], ["Force Dome"], []))
         self.assertEqual((fight.choices, fight.distance), ({"Combat Doctrines": "devastator"}, 12.0))
+        t = TestPackage(support=["Incursor Squad", "Gone"], extra=["off: hit+1"])
+        kept = t.within({"support:Incursor Squad"})
+        self.assertEqual((kept.support, kept.extra), (["Incursor Squad"], ["off: hit+1"]))    # extra effects: its own
 
     def test_offered_keys(self):
         opts = SituationOptions(flags={"attacker.charged": [], "target.in_cover": []},
@@ -60,6 +66,14 @@ class TestPackageTest(unittest.TestCase):
         self.assertEqual(offered_keys(opts, ATTACKER), {"flag:attacker.charged", "rule:Force Dome", "strat:Command Re-Roll"})
         self.assertEqual(offered_keys(opts, DEFENDER), {"flag:target.in_cover", "strat:Go to Ground"})
         self.assertEqual(offered_keys(None, ATTACKER), set())
+
+    def test_a_state_only_a_supporting_unit_tests_is_its_sides(self):
+        opts = SituationOptions(flags={"target.scanned": ["Divinator-class Auspexes (Incursor Squad)"],
+                                       "target.in_cover": []})
+        self.assertEqual(offered_keys(opts, ATTACKER, ["Incursor Squad"], ["Incursor Squad"]),
+                         {"flag:target.scanned", "support:Incursor Squad"})
+        self.assertEqual(offered_keys(opts, DEFENDER), {"flag:target.in_cover"})
+        self.assertEqual(offered_keys(opts, ATTACKER), set())                # no unit lends it: no one's
 
     def test_weapons_that_fire(self):
         choices = ENGINE.weapons(MARINES, SHOOTING)
@@ -122,6 +136,17 @@ class RunSweepTest(unittest.TestCase):
         self.assertEqual(by['at 40"'].dmg_mean, 0)                         # out of the Bolt Rifles' range
         self.assertGreater(by[NOTHING].dmg_mean, 0)
         self.assertEqual(by['at 40"'].error, "")
+
+    def test_supporting_units_and_extra_effects_reach_the_duel(self):
+        scanned = TestPackage(["target.scanned"])
+        tests = [scanned, TestPackage(["target.scanned"], support=["Incursors"]), TestPackage(extra=["off: D add 1"])]
+        a = attacker({SHOOTING: tests})
+        a.helpers = {"Incursors": UnitSpec("Incursor Squad").to_dict()}
+        recs = run_sweep(build_cases([a], [defender([NOTHING_SET])]), trials=4_000, workers=1, engine=ENGINE)
+        self.assertFalse(any(r.error for r in recs), [r.error for r in recs])
+        by = {r.att_test: r.dmg_mean for r in recs}
+        self.assertGreater(by["with Incursors, Scanned"], by["Scanned"])     # its Auspexes: re-roll hit rolls of 1
+        self.assertGreater(by["+1 Damage"], by["Scanned"])
 
     def test_a_failed_test_is_reported(self):
         a = attacker({SHOOTING: [NOTHING_SET]})

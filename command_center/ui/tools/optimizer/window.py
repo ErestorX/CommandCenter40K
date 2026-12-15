@@ -3,6 +3,7 @@ unit's own list of tests (selections among what UWUr offers it), then explore th
 from __future__ import annotations
 
 import time
+from dataclasses import replace
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QTimer
@@ -43,6 +44,7 @@ class OptimizerWindow(ToolWindow):
         self._options: dict[tuple, object] = {}        # (role, unit, phase) -> what UWUr offers it
         self._weapons: dict[tuple, list] = {}
         self._rules: dict[tuple, RuleIndex] = {}        # (role, unit) -> the texts of what it is offered
+        self._support: dict[tuple, list] = {}           # (role, unit) -> the units that can support it
 
         body = QHBoxLayout(self)
         body.setContentsMargins(8, 8, 8, 8)
@@ -135,18 +137,42 @@ class OptimizerWindow(ToolWindow):
         self._n_cases = n
 
     # ------------------------------------------------------------------ what UWUr offers
-    def unit_options(self, role: str, index: int, phase: str | None = None):
+    def _armies(self, role: str) -> tuple[SavedList, SavedList]:
+        """(the unit's list, the other list)."""
+        return (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
+
+    def unit_support(self, role: str, index: int) -> list:
+        """The units of a unit's list UWUr says can support it, in either phase: (label, uwur SupportOption)."""
+        key = (role, index)
+        if key not in self._support:
+            army, found = self._armies(role)[0], {}
+            for ph in PHASES:
+                try:
+                    offers = self.ctx.engine.support_options(army.spec, index, role, ph)
+                except ValueError:
+                    continue
+                for o in offers:
+                    have = found.setdefault(o.unit, replace(o, rules=[]))
+                    have.rules += [r for r in o.rules if r.name not in {x.name for x in have.rules}]
+            self._support[key] = [(army.labels[j], found[j]) for j in sorted(found)]
+        return self._support[key]
+
+    def unit_options(self, role: str, index: int, phase: str | None = None, support: tuple = ()):
         """What UWUr offers a unit in its matchups against the other list's units (all of them: its tests are
-        made before its opponents are chosen), in a phase or in either."""
+        made before its opponents are chosen), in a phase or in either; support: the labels of the units of
+        its list supporting it (what they lend is offered too)."""
+        support = tuple(support)
         if phase is None:
-            return merge_options([o for ph in PHASES if (o := self.unit_options(role, index, ph))])
-        key = (role, index, phase)
+            return merge_options([o for ph in PHASES if (o := self.unit_options(role, index, ph, support))])
+        key = (role, index, phase, support)
         if key not in self._options:
             engine = self.ctx.engine
-            mine, others = (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
+            mine, others = self._armies(role)
+            helpers = [mine.labels.index(u) for u in support if u in mine.labels]
             found = []
             for j in range(len(others.units)):
-                pair = (mine.side(index), others.side(j)) if role == ATTACKER else (others.side(j), mine.side(index))
+                own = mine.side(index, support=helpers)
+                pair = (own, others.side(j)) if role == ATTACKER else (others.side(j), own)
                 try:
                     found.append(engine.options(*pair, phase))
                 except ValueError:
@@ -159,9 +185,10 @@ class OptimizerWindow(ToolWindow):
         list: a board state it is offered can be one of their rules')."""
         key = (role, index)
         if key not in self._rules:
-            mine, others = (self.selection.attacker, self.selection.defender)[::1 if role == ATTACKER else -1]
-            self._rules[key] = rule_index(self.ctx.engine,
-                                          [mine.side(index)] + [others.side(j) for j in range(len(others.units))])
+            mine, others = self._armies(role)
+            helpers = [mine.side(o.unit) for _, o in self.unit_support(role, index)]
+            self._rules[key] = rule_index(self.ctx.engine, [mine.side(index), *helpers]
+                                          + [others.side(j) for j in range(len(others.units))])
         return self._rules[key]
 
     def weapons(self, army: SavedList, index: int, phase: str) -> list:
@@ -175,20 +202,30 @@ class OptimizerWindow(ToolWindow):
         return self._weapons[key]
 
     def build_specs(self) -> tuple[list[AttackerSpec], list[DefenderSpec]]:
+        def offered(role, i, ph, test):
+            support = self.unit_support(role, i)
+            helpers = [o.name for u, o in support if u in test.support]
+            return offered_keys(self.unit_options(role, i, ph, tuple(test.support)), role, [u for u, _ in support],
+                                helpers)
+
+        def helpers(role, i) -> dict[str, dict]:
+            army = self._armies(role)[0]
+            return {u: army.units[o.unit].to_dict() for u, o in self.unit_support(role, i)}
+
         atts: list[AttackerSpec] = []
         for i in self.left.selected_units():
             army, p = self.left.army, self.left.plan(i)
-            tests = {ph: [t.within(offered_keys(self.unit_options(ATTACKER, i, ph), ATTACKER))
-                          for t in p.tests if ph in t.phases] for ph in PHASES}
+            tests = {ph: [t.within(offered(ATTACKER, i, ph, t)) for t in p.tests if ph in t.phases] for ph in PHASES}
             tests = {ph: pkgs for ph, pkgs in tests.items() if pkgs}
             weapons = {ph: active_weapons(self.weapons(army, i, ph), p, ph) for ph in tests}
-            atts.append(AttackerSpec(army.labels[i], self.left.points[i], army.side(i).to_dict(), weapons, tests))
+            atts.append(AttackerSpec(army.labels[i], self.left.points[i], army.side(i).to_dict(), weapons, tests,
+                                     helpers(ATTACKER, i)))
         defs: list[DefenderSpec] = []
         for i in self.right.selected_units():
             army, p = self.right.army, self.right.plan(i)
-            tests = {ph: [t.within(offered_keys(self.unit_options(DEFENDER, i, ph), DEFENDER)) for t in p.tests]
-                     for ph in PHASES}
-            defs.append(DefenderSpec(army.labels[i], self.right.points[i], army.side(i).to_dict(), tests))
+            tests = {ph: [t.within(offered(DEFENDER, i, ph, t)) for t in p.tests] for ph in PHASES}
+            defs.append(DefenderSpec(army.labels[i], self.right.points[i], army.side(i).to_dict(), tests,
+                                     helpers(DEFENDER, i)))
         return atts, defs
 
     # ------------------------------------------------------------------ running
