@@ -564,8 +564,8 @@ class HolomapTest(unittest.TestCase):
         QApplication.sendEvent(m.view.viewport(), QContextMenuEvent(QContextMenuEvent.Mouse, on_unit,
                                                                     m.view.viewport().mapToGlobal(on_unit)))
         self.assertEqual(asked, [key])
-        off = m.view.mapFromScene(1, 1)
-        self.assertIsNone(m.view.token_at(off))
+        off = next(p for p in (m.view.mapFromScene(x, y) for x in range(1, 60, 2) for y in range(1, 44, 2))
+                   if m.view.token_at(p) is None)                         # units land at random: a spot none covers
         QTest.mousePress(m.view.viewport(), Qt.RightButton, pos=off)       # on no unit: the selection is released
         self.assertIsNone(m.selected)
         QApplication.sendEvent(m.view.viewport(), QContextMenuEvent(QContextMenuEvent.Mouse, off, m.view.viewport().mapToGlobal(off)))
