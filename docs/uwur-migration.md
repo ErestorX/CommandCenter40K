@@ -58,7 +58,8 @@ app keeps what UWUr doesn't do: missions, layouts, deployment, scoring, and its 
    keywords), each rule saying whether the simulation applies it in full, in part or not.
 6. **Clean-up** (done): the app's engine (`command_center/core`), Wahapedia's unit tables and
    rules book, the text-list parser and its linking, and the `show` / `fight` commands are gone.
-   `fetch` downloads the missions and the layouts only (still into `wahapedia_data/`); the app
+   `fetch` downloads the missions and the layouts only (into `mission_data/`, formerly
+   `wahapedia_data/`, which `fetch.tidy()` moves there without the old army data); the app
    starts without them, and without a connection. The packaged app carries UWUr and its
    database. READMEs, screenshots (`scripts/readme_screenshots.py`) and credits are UWUr's.
 

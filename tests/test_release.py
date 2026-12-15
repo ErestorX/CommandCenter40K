@@ -48,7 +48,7 @@ class SwapScriptTest(unittest.TestCase):
         self.assertIn(f'robocopy "{new / "_internal"}" "{app / "_internal"}" /MIR', script)
         self.assertIn(f'copy /y "{new / "App.exe"}" "{app / "App.exe"}"', script)
         self.assertIn(f'start "" "{app / "App.exe"}"', script)
-        for kept in ("lists", "user_data", "wahapedia_data"):
+        for kept in ("lists", "user_data", "mission_data"):
             self.assertNotIn(kept, script)
 
     def test_macos_replaces_the_app_and_puts_it_back_on_failure(self):

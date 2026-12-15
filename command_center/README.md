@@ -28,9 +28,12 @@ in the key window (`ui/keydialog.py`, at start-up while the database doesn't ope
 key too; the release workflow has it as the repository's secret `UWUR_KEY`.
 
 Data: `command_center.data.fetch.update()` downloads the mission deck page (Wahapedia) and
-Rapid Ingress's layouts into `wahapedia_data/<edition>/` (missions/, manifest.json), only what
-changed. The app runs it at start-up (`command_center/ui/updater.py`) when the manifest's
-`checked_at` is more than 24 hours old or there is no data, with one attempt and 20 seconds per
+Rapid Ingress's layouts into `mission_data/<edition>/` (missions/, manifest.json), only what
+changed. At start-up the app first runs `fetch.tidy()`: an earlier version's `wahapedia_data/`
+gives its missions, layouts and manifest to `mission_data/`, and Wahapedia's army data (an
+edition's raw/, json/, archive/, README.txt; bsdata/) and the manifest's entries about it go.
+Then it runs the update (`command_center/ui/updater.py`) when the manifest's `checked_at` is
+more than 24 hours old or there is no data, with one attempt and 20 seconds per
 request; a failure leaves everything as it is and the app starts with what is on disk (the
 mission tools have nothing to show without it; the others don't need it). From the command line
 (three attempts, 60 seconds):
@@ -185,7 +188,7 @@ assets/demo/user_data/    the work saved for the demonstration lists (tests, arm
                           user_data/ yet (lists.library.install_demo)
 lists/                    your army lists; the ones in the repository are the demonstration lists the app ships with
 user_data/                saved test plans, army plans and Estimates (git-ignored)
-wahapedia_data/           downloaded missions and layouts (git-ignored)
+mission_data/             downloaded missions and layouts (git-ignored)
 scripts/                  readme_screenshots.py (the root README's pictures), demo_user_data.py (the demo's saved work)
 ```
 

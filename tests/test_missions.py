@@ -222,3 +222,50 @@ class AutoUpdateTest(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class TidyTest(unittest.TestCase):
+    """The data of an earlier version (wahapedia_data, with Wahapedia's army data) moved to where this one
+    keeps it, without what it no longer uses."""
+
+    def make_legacy(self, root: Path) -> Path:
+        ed = root / "wahapedia_data" / "wh40k11ed"
+        for folder in ("raw", "json/factions", "archive/2026_10_12", "missions/json", "missions/raw"):
+            (ed / folder).mkdir(parents=True)
+        (ed / "raw" / "Datasheets.csv").write_text("x", encoding="utf-8")
+        (ed / "README.txt").write_text("x", encoding="utf-8")
+        (ed / "missions" / "json" / "layouts.json").write_text("[]", encoding="utf-8")
+        old = {"attribution": "a", "source": "s", "last_update": "u", "edition": "e", "tables": {},
+               "missing_tables": [], "fetched_at": "2026-12-11T03:00:14+00:00", "missions": {"sha256": "m"}}
+        (ed / "manifest.json").write_text(json.dumps(old), encoding="utf-8")
+        (root / "wahapedia_data" / "bsdata").mkdir()
+        return ed
+
+    def test_the_old_folder_is_moved_and_its_army_data_deleted(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.make_legacy(root)
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")
+            ed = root / "mission_data" / "wh40k11ed"
+            self.assertEqual(sorted(p.name for p in ed.iterdir()), ["manifest.json", "missions"])
+            self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
+            self.assertFalse((root / "wahapedia_data").exists())
+            manifest = json.loads((ed / "manifest.json").read_text(encoding="utf-8"))
+            self.assertEqual(manifest, {"attribution": "a", "missions": {"sha256": "m"},
+                                        "checked_at": "2026-12-11T03:00:14+00:00"})     # still not due for a check
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")              # nothing more to do
+            self.assertTrue((ed / "missions" / "json" / "layouts.json").exists())
+
+    def test_what_this_version_has_is_kept_and_anything_unknown_left_alone(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            legacy = self.make_legacy(root)
+            (legacy / "notes.txt").write_text("mine", encoding="utf-8")
+            new = root / "mission_data" / "wh40k11ed"
+            (new / "missions").mkdir(parents=True)
+            (new / "manifest.json").write_text('{"checked_at": "2026-12-14T00:00:00+00:00"}', encoding="utf-8")
+            fetch_mod.tidy(root / "mission_data", root / "wahapedia_data")
+            self.assertFalse((new / "missions" / "json").exists())                     # its own, not the old copy
+            self.assertEqual(json.loads((new / "manifest.json").read_text(encoding="utf-8")),
+                             {"checked_at": "2026-12-14T00:00:00+00:00"})
+            self.assertEqual(sorted(p.name for p in legacy.iterdir()), ["notes.txt"])

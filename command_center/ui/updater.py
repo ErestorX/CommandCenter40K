@@ -113,6 +113,11 @@ class UpdateWindow(QDialog):
 def refresh_data(target: Path | None = None, max_age_hours: float = fetch.MAX_AGE_HOURS) -> bool | None:
     """Fetch the data again if its last check is more than `max_age_hours` old, in a window of its own. Returns whether the data changed; None when nothing was due, or
     when the update failed."""
+    if target is None:
+        try:
+            fetch.tidy()                    # an earlier version's data: moved here, without what isn't used
+        except OSError:                     # a file in use, no permission: left as it is, tried again next time
+            pass
     target = target or edition_dir()
     if not fetch.is_stale(target, max_age_hours):
         return None

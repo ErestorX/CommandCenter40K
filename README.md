@@ -61,8 +61,9 @@ and simply carries on with what it has if you are offline. The army rules come w
 
 **Coming from an earlier version?** The app no longer reads Wahapedia's army data, nor the
 NewRecruit text exports: add your lists again from their NewRecruit link (below). The `.txt`
-files in `lists/`, and in `wahapedia_data/wh40k11ed` the folders `raw`, `archive` and `json` (and
-`wahapedia_data/bsdata`, from versions 1.1.2 and 1.1.3), are no longer used and can be deleted.
+files in `lists/` are no longer used and can be deleted. The downloaded data now lives in
+`mission_data/`: at its first start the app moves the missions and layouts there from
+`wahapedia_data/` and deletes the army data it no longer uses.
 The Engagement Optimizer's tests of hand-picked modifiers can't be carried over either: a unit
 that had some starts again from a single test.
 

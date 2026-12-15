@@ -73,7 +73,7 @@ jobs:
           $title = (Get-Process -Id $p.Id -ErrorAction SilentlyContinue).MainWindowTitle
           Get-Process -Id $p.Id -ErrorAction SilentlyContinue | Stop-Process -Force
           Start-Sleep 2
-          Remove-Item "$app/wahapedia_data", "$app/user_data" -Recurse -Force -ErrorAction SilentlyContinue
+          Remove-Item "$app/mission_data", "$app/user_data" -Recurse -Force -ErrorAction SilentlyContinue
           if ($title -ne $env:APP_NAME) { throw "The built app did not start (window: '$title')" }
 
       # Next to the .exe: what the user owns (command_center/config.py). Data is fetched at first start.
@@ -115,7 +115,7 @@ jobs:
           "dist/$APP_NAME.app/Contents/MacOS/$APP_NAME" &
           pid=$!
           sleep 30
-          for i in $(seq 18); do [ -f "$home/wahapedia_data/wh40k11ed/manifest.json" ] && break; sleep 5; done
+          for i in $(seq 18); do [ -f "$home/mission_data/wh40k11ed/manifest.json" ] && break; sleep 5; done
           sleep 10
           screencapture -x macos-screen.png || true
           alive=no; kill -0 $pid 2>/dev/null && alive=yes
@@ -123,7 +123,7 @@ jobs:
           [ "$alive" = yes ] || { echo "The built app did not stay up"; exit 1; }
           ls "$home/lists"/*.json > /dev/null || { echo "The built app did not install its lists"; exit 1; }
           [ -f "$home/user_data/test_plans.json" ] || { echo "The built app did not install its demonstration work"; exit 1; }
-          [ -f "$home/wahapedia_data/wh40k11ed/manifest.json" ] || { echo "The built app did not fetch its data"; exit 1; }
+          [ -f "$home/mission_data/wh40k11ed/manifest.json" ] || { echo "The built app did not fetch its data"; exit 1; }
 
       # ditto: a zip that keeps the .app's links and permissions (and what the app unpacks an update with).
       - name: Zip (macOS)

@@ -13,6 +13,7 @@ venv/
 .idea/
 
 # Downloaded game data (regenerate with: python -m command_center fetch). Rules and stats are (c) Games Workshop.
+/mission_data/
 /wahapedia_data/
 /data/
 

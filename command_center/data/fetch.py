@@ -2,14 +2,15 @@
 Download the mission deck (Wahapedia) and the battlefield layouts (Rapid Ingress) into a data tree.
 Army data no longer comes from here: it is UWUr's (its own database, see docs/uwur-migration.md).
 
-    python -m command_center fetch                  # -> <project>/wahapedia_data/wh40k11ed/missions/
+    python -m command_center fetch                  # -> <project>/mission_data/wh40k11ed/missions/
     python -m command_center fetch --force          # re-download and rebuild even if unchanged
     python -m command_center fetch --from-dir DIR   # build from files saved by hand: mission_deck.html,
                                             # terrain-data-11e.js, measurements-11e.js
     python -m command_center fetch --rebuild-json   # only rebuild missions/json/ from what's saved
 
 The app runs the same update by itself when it starts, if the last check is more than a day old
-(update(), is_stale(): see command_center.ui.updater).
+(update(), is_stale(): see command_center.ui.updater), after tidy(): the data of an earlier version is
+moved to where this one keeps it, without what it no longer uses.
 
 Output: <root>/<edition>/{missions/, manifest.json}. The mission deck (command_center.data.missions) and the
 layouts (command_center.data.layouts) are checked for updates separately.
@@ -21,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import shutil
 import sys
 import time
 import urllib.error
@@ -40,6 +42,10 @@ USER_AGENT = "Mozilla/5.0 (command_center fetch; personal mathhammer tool)"
 # -----------------------------------------------------------------------------
 RETRIES, TIMEOUT = 3, 60          # per request: attempts, seconds
 MAX_AGE_HOURS = 24                # the data is checked again once the last check is older than this
+# Left by earlier versions, no longer used: Wahapedia's army data (an edition's raw/, json/, archive/ and
+# README.txt; bsdata/ beside the editions), and the manifest's entries describing it.
+LEFTOVERS = ("raw", "json", "archive", "README.txt")
+LEGACY_KEYS = ("tables", "missing_tables", "last_update", "source", "edition", "fetched_at")
 _sink = None                      # where log() writes instead of the console (see set_log)
 
 
@@ -85,13 +91,15 @@ def fetch(url: str, retries: int | None = None) -> bytes | None:
 def main(argv=None) -> None:
     ap = argparse.ArgumentParser(prog="python -m command_center fetch",
                                  description="Download the mission deck and the battlefield layouts.")
-    ap.add_argument("--out", default=str(config.DATA_ROOT), help="root output folder (default: <project>/wahapedia_data)")
+    ap.add_argument("--out", default=str(config.DATA_ROOT), help="root output folder (default: <project>/mission_data)")
     ap.add_argument("--edition", default=DEFAULT_EDITION, help="Wahapedia edition path (default: wh40k11ed)")
     ap.add_argument("--force", action="store_true", help="download and rebuild even if unchanged")
     ap.add_argument("--from-dir", type=Path, help="build from the files saved in this folder instead of downloading")
     ap.add_argument("--rebuild-json", action="store_true", help="only rebuild missions/json/ from what's saved")
     a = ap.parse_args(argv)
 
+    if Path(a.out) == config.DATA_ROOT:
+        tidy()
     edition_dir = Path(a.out) / a.edition
     edition_dir.mkdir(parents=True, exist_ok=True)
     if a.rebuild_json:
@@ -148,6 +156,62 @@ def update(edition_dir: Path, edition: str = DEFAULT_EDITION, force: bool = Fals
         manifest["checked_at"] = datetime.now(timezone.utc).isoformat(timespec="seconds")
     write_json(manifest_path, manifest)
     return changed
+
+
+def tidy(data_root: Path | None = None, legacy_root: Path | None = None) -> None:
+    """Put the data where this version keeps it, without what it no longer uses. The folder of earlier
+    versions (legacy_root: wahapedia_data) gives each edition's missions, layouts and manifest to
+    data_root, unless it has them already; Wahapedia's army data (LEFTOVERS, bsdata/) is deleted from
+    both, then legacy_root if nothing else is left in it; and the manifests lose the entries that
+    described that data (LEGACY_KEYS). Anything else found there is left alone."""
+    data_root = Path(data_root or config.DATA_ROOT)
+    legacy = Path(legacy_root or config.LEGACY_DATA_ROOT)
+    if legacy.is_dir() and legacy.resolve() != data_root.resolve():
+        for ed in _editions(legacy):
+            for name in ("missions", "manifest.json"):
+                old, new = ed / name, data_root / ed.name / name
+                if not old.exists():
+                    continue
+                if new.exists():
+                    _delete(old)                    # this version's own: the old copy is not needed
+                else:
+                    new.parent.mkdir(parents=True, exist_ok=True)
+                    shutil.move(str(old), str(new))
+        _drop_leftovers(legacy)
+        for folder in [*_editions(legacy), legacy]:
+            try:
+                folder.rmdir()                      # only if empty
+            except OSError:
+                pass
+    if data_root.is_dir():
+        _drop_leftovers(data_root)
+        for ed in _editions(data_root):
+            path = ed / "manifest.json"
+            try:
+                manifest = json.loads(path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if any(k in manifest for k in LEGACY_KEYS):
+                manifest.setdefault("checked_at", manifest.get("fetched_at"))     # when it was last built
+                for k in LEGACY_KEYS:
+                    manifest.pop(k, None)
+                write_json(path, {k: v for k, v in manifest.items() if v is not None})
+
+
+def _editions(root: Path) -> list[Path]:
+    return [p for p in root.iterdir() if p.is_dir() and p.name != "bsdata"]
+
+
+def _drop_leftovers(root: Path) -> None:
+    for path in [root / "bsdata"] + [ed / name for ed in _editions(root) for name in LEFTOVERS]:
+        _delete(path)
+
+
+def _delete(path: Path) -> None:
+    if path.is_dir():
+        shutil.rmtree(path, ignore_errors=True)
+    elif path.exists():
+        path.unlink(missing_ok=True)
 
 
 def mark_checked(edition_dir: Path, when: datetime | None = None) -> None:

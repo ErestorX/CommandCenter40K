@@ -33,9 +33,10 @@ MISSION_DECK_URL = "https://wahapedia.ru/{edition}/the-rules/mission-deck-2026-2
 # as data by Rapid Ingress: https://rapidingress.com/40k-layout-reference
 LAYOUTS_BASE_URL = "https://rapidingress.com/"
 
-# Where fetch writes the missions and the layouts (the folder's name is from when it held Wahapedia's
-# army data as well: that is UWUr's now, inside the uwur package).
-DATA_ROOT = PROJECT_ROOT / "wahapedia_data"
+# Where fetch writes the missions and the layouts. Before, the folder was wahapedia_data and held
+# Wahapedia's army data as well (UWUr's now, inside the uwur package): fetch.tidy() moves it here.
+DATA_ROOT = PROJECT_ROOT / "mission_data"
+LEGACY_DATA_ROOT = PROJECT_ROOT / "wahapedia_data"
 EDITION_DIR = DATA_ROOT / EDITION
 MISSIONS_DIR = EDITION_DIR / "missions" / "json"
 
