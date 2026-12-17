@@ -145,23 +145,40 @@ selection among what the Auspex would offer it: *remained stationary and Command
 cover*, *charged, at 6"*, *with the Incursor Squad, scanned*...), press **Cogitate**,
 and it plays every attacker test against every defender test.
 
+That is **your swing**. **Their swing** (the switch in the middle) is the same the other way
+round: tick his units and give them attacker tests, and your units defender tests, so that his
+attack on you is as considered as yours. Until you do, his units attack with nothing selected
+(charging if they are better in melee than at shooting) and yours defend with nothing selected.
+
 ![Engagement Optimizer](assets/screenshots/engagement-optimizer.png)
 
 The results window then answers the practical questions:
 
-- **Army plan**: two battle rounds, from your turn. In each of your turns every unit gets a
-  target to shoot and one to charge, and your stratagems go where they change the most, each
-  once per phase and within your CP. Your opponent answers with his own defensive stratagems
-  (Armour of Contempt...) where they hurt you most. Then his units, as your turn left them,
-  strike back, and round 2 starts from what is left. A charge counts for 70% and cover for 80%
-  (50% for monsters and vehicles): change them, and the CP you have, above the plan. A slider
-  says what a unit is worth: its points, or what it removes of the other army in this game.
-  The plan then shows, for each enemy unit, whether you deal with it (and only with stratagems,
-  or with a single unit that can), grouped by profile: the kinds of units your army struggles
-  with. For each of your units: what it brings to the plan, and what it could do on its own.
-- **Matrix**: your units down the side, theirs across the top, one glance for the good and the
-  bad matchups. Click a cell for the detail.
-- **Best attackers into... / Best targets for...**: the rankings, as stems side by side, the best on the left.
+- **Army plan**: what each army does to the other. Each side swings twice: your units at his,
+  then again at what that left of them; his units at yours, as if you had never struck first,
+  then again at what that left. A 2nd swing counts for two thirds of the 1st. In a swing every
+  unit gets a target to shoot and one to charge; the attacker spends its CP on offensive
+  stratagems where they change the most: 3 CP, and 1 more for the 2nd swing, each stratagem used
+  at most twice in a swing and three times in both. Both players spend all they can on their 1st
+  swing; the 2nd has what is left. The defender answers the same way with his
+  defensive ones (Armour of Contempt...), where they hurt most. A stratagem that lasts (Instant of
+  Grace) is played once for a unit's shooting and charge; one that lasts for one attacker (Armour
+  of Contempt) protects from that attacker only. A charge counts for 70% and cover for 80% (50%
+  for monsters and vehicles). A slider says what a unit is worth: its points, or what it removes
+  of the other army in this game. These are all under **Settings**.
+  The plan opens on its conclusions: what each side's swings remove, the enemy units that need
+  attention (not dealt with, only with stratagems, or by a single unit of yours), your units at
+  risk in his swings, and the kinds of units your army struggles with. Under them, each side's
+  swings as a map: your units on the left, theirs on the right, an arrow from each attacker to
+  its target (blue to shoot, orange to charge; solid in the 1st swing, dashed in the 2nd) with the
+  stratagems on it, and on each unit hit a bar of what is expected to be left of it, of what the
+  1st swing removes (green on theirs, red on yours) and of what the 2nd removes (a darker shade),
+  with its chance to be destroyed. Click a unit to read why,
+  next to the map; the numbers behind it all are in the tables beside (their units, yours,
+  profiles). The filters and the metric only show on the Matrix tab.
+- **Matrix**: the attackers down the side, the defenders across the top, one glance for the good
+  and the bad matchups, of your swing or of his (**Swing**). Click a cell for every test behind
+  it, right-click to hide a pairing.
 
 ![The army plan](assets/screenshots/optimizer-army-plan.png)
 

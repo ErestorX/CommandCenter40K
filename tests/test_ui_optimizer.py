@@ -8,6 +8,8 @@ from pathlib import Path
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")       # before Qt starts: no screen is needed, none is used
 
+from PySide6.QtCore import Qt
+
 from command_center.analysis.army_plans import ArmyPlanStore
 from command_center.analysis.plan import FIGHT, SHOOTING, PlanStore
 from command_center.lists.store import load_list
@@ -183,39 +185,87 @@ class OptimizerTest(unittest.TestCase):
         self.assertEqual(len(PlanStore(self.plans).get(left.army, "attacker", left.army.labels[left.index]).tests), 2)
 
     def test_run_and_results(self):
-        from command_center.ui.tools.optimizer.results import FROM, INTO, MATRIX, PLAN, TABLE
+        from command_center.ui.tools.optimizer.results import MATRIX, PLAN
         left, right = self.plan_two_units()
         cases = self.win._n_cases
         res = self.run_tests()
         self.addCleanup(res.close)
         self.assertTrue(res.isVisible())
-        self.assertEqual(len(res.rs.records), cases)
-        self.assertEqual(self.win.progress.value(), cases)
+        yours = sum(1 for r in res.all_records if r.direction == "yours")
+        self.assertEqual(len(res.rs.records), yours)                         # the matrix: your swing's tests
+        self.assertEqual(self.win.progress.value(), cases)                  # both swings run
+        self.assertGreater(cases, yours)
         self.assertTrue(self.win.results_btn.isEnabled())
-        self.assertIn(f"{cases:,} of {cases:,} tests shown", res.count_lbl.text())
+        self.assertIn(f"{yours:,} of {yours:,} tests shown", res.count_lbl.text())
 
-        # the army plan: shown first, made on a thread of its own (two rounds, their turns), saved for the other windows
+        # the army plan: shown first, made on a thread of its own (both swings), saved for the other windows
         self.assertEqual(res.nb.currentIndex(), PLAN)
         self.assertTrue(wait_until(lambda: res.plan is not None, 120), res.plan_status.text())
-        self.assertEqual([t.side for t in res.plan.turns], ["ours", "theirs", "ours", "theirs"])
+        self.assertEqual(set(res.plan.swings), {"yours", "theirs"})
         self.assertEqual(res.plan_units.topLevelItemCount(), 2)
-        self.assertGreaterEqual(res.plan_turns.topLevelItemCount(), 4)
         self.assertGreater(res.plan_mine.topLevelItemCount(), 0)
         self.assertGreater(res.plan_profiles.topLevelItemCount(), 0)
-        self.assertIn("Value removed", res.plan_summary.text())
+        self.assertIn("Your swings remove", res.plan_summary.text())
+        self.assertIn("his swings remove", res.plan_summary.text())
+        self.assertEqual([len(res.plan.swings[sw]) for sw in ("yours", "theirs")], [2, 2])
+        self.assertTrue(res.attention.text())                                # what needs attention, or that nothing does
+        self.assertFalse(res.explore_bar.isVisible() or res.filter_panel.isVisible())   # the conclusions only
+        # each swing as a map: our units on the left, theirs on the right, an arrow per attack
+        self.assertTrue(res.swing_btns["yours"].isChecked())
+        m = res.turn_map
+        self.assertEqual((len(m.left), len(m.right)), (2, 2))
+        swings = res.plan.swings["yours"]                                    # both swings on one map
+        self.assertEqual([sum(k.second == (i == 1) for k in m.links) for i in (0, 1)],
+                         [sum(1 for o in sw.choice.values() if o) for sw in swings])
+        self.assertTrue(all(k.attacker.startswith("mine:") and k.target.startswith("his:") for k in m.links))
+        hit = [n for n in m.right if n.key in {k.target for k in m.links}]
+        self.assertTrue(hit and all(n.left is not None and n.losses for n in hit))   # what each swing removes
+        for n in hit:
+            self.assertAlmostEqual(n.left + sum(x for x, _ in n.losses), 1.0)
+            if len(n.losses) == 2:
+                self.assertNotEqual(n.losses[0][1], n.losses[1][1])         # the 2nd in a darker shade
+        self.assertIn("1st:", res.swing_caption.text())
+        self.assertIn("2nd:", res.swing_caption.text())
+        res.show_swing("theirs")                                             # his swing: the arrows the other way
+        self.assertTrue(all(k.attacker.startswith("his:") and k.target.startswith("mine:") for k in m.links))
+        self.assertIn("aren't set", res.swing_caption.text())                # no tests of his: the defaults
+        target = m.right[0].key
+        m.pressed(m._boxes()[target].center(), Qt.LeftButton)             # a unit clicked: why, next to the map
+        self.assertEqual(m.selected, target)
+        self.assertIn(target.split(":", 1)[1], res.details.toPlainText())
+        self.assertIn("Why", res.details.toPlainText())
+        res.plan_tabs.setCurrentIndex(2)                                    # a row of a table: the same, on the map
+        res.show_unit(res.plan_mine.keys()[0], swings=True)
+        self.assertEqual(res.plan_tabs.currentIndex(), 0)
+        self.assertIn("In your swings", res.details.toPlainText())
+        self.assertIn("His swings at it", res.details.toPlainText())
+        self.assertFalse(m.grab().isNull())
         saved = self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path)
         self.assertEqual(len(saved.entries), 2)
         self.assertTrue(all(e.primary for e in saved.entries))
         res.mu_slider.setValue(10)                                          # a unit's value: this game's only
         self.assertEqual(res.mu_lbl.text(), "0% points")
+        self.assertFalse(res.settings_box.isVisible())                      # folded away until asked for
+        res.settings_btn.click()
+        self.assertTrue(res.settings_box.isVisible())
         self.assertIn("again", res.plan_status.text())
+        res.cp_attack.stepUp()                                              # its own arrows, drawn
+        res.uses.stepDown()
+        self.assertEqual((res.read_settings().cp_attack, res.read_settings().uses), (4, 1))
+        self.assertFalse(res.cp_attack.grab().isNull())
         first = res.plan
         res.make_plan()
         self.assertTrue(wait_until(lambda: res.plan is not first, 120), res.plan_status.text())
-        self.assertEqual(self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path).settings["mu"], 0.0)
+        settings = self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path).settings
+        self.assertEqual((settings["mu"], settings["cp_attack"], settings["uses"]), (0.0, 4, 1))
 
         # the matrix: a click lists a pairing's tests, a right click hides them
         res.nb.setCurrentIndex(MATRIX)
+        self.assertTrue(res.explore_bar.isVisible() and res.filter_panel.isVisible())
+        res.matrix_swing("theirs")                                          # his swing's tests
+        self.assertEqual(len(res.rs.records), cases - yours - len(res.rs.implicit))
+        self.assertTrue(all(r.direction == "theirs" for r in res.rs.records))
+        res.matrix_swing("yours")
         self.assertEqual((len(res.heat.rows), len(res.heat.cols)), (2, 2))
         res._cell_click(0, 1)
         self.assertEqual(res.pair_selected, (res.heat.rows[0], res.heat.cols[1]))
@@ -231,43 +281,40 @@ class OptimizerTest(unittest.TestCase):
         self.assertIsNotNone(res.heat.values[1][0])
         self.assertFalse(res.unhide_btn.isEnabled())
 
-        # the rankings: a unit's best test, or every one of them
-        for tab, name in ((INTO, "into"), (FROM, "from")):
-            res.nb.setCurrentIndex(tab)
-            pivot, shown, chart = getattr(res, f"rank_{name}")
-            self.assertEqual(pivot.count(), 2)
-            self.assertEqual(len(chart.items), 2)
-            shown.setCurrentText("All")
-            res.show_tests("All")
-            self.assertGreater(len(chart.items), 2)
-            shown.setCurrentText("Worst")
-            res.show_tests("Worst")
-            self.assertEqual(res.am, "worst")                                 # the top bar's choice, set from here
-            self.assertEqual(len(chart.items), 2)
-            chart.on_click(chart.items[0].key)                                # hidden: the next one takes its place
-            self.assertEqual(len(chart.items), 2)
-            res.unhide()
-
-        # filters apply to every view
+        # filters apply to every view (and to the next plan)
         res.toggle_filter("phase", "Fight")
         self.assertTrue(all(r.phase == "Shooting" for r in res.rs.visible()))
         res.toggle_filter("phase", None)                                      # the whole filter: everything back
-        self.assertEqual(len(res.rs.visible()), cases)
+        self.assertEqual(len(res.rs.visible()), yours)
 
-        # the table: sorted by a heading, a row hidden by its tick
-        res.nb.setCurrentIndex(TABLE)
-        self.assertEqual(len(res.table.keys()), cases)
-        res.sort("attacker")
-        names = [res.table.topLevelItem(i).text(1) for i in range(cases)]
-        self.assertEqual(names, sorted(names))
-        res.sort("attacker")
-        self.assertEqual([res.table.topLevelItem(i).text(1) for i in range(cases)], sorted(names, reverse=True))
-        record = res.table.keys()[0]
-        res.toggle_hidden(record)
-        self.assertEqual(res.table.row(record).text(0), "")
-        self.assertEqual(len(res.rs.visible()), cases - 1)
-        for widget in (res.heat, res.detail, res.rank_into[2], res):
+        for widget in (res.heat, res.detail, res):
             self.assertFalse(widget.grab().isNull())                          # everything paints
+
+    def test_their_swing(self):
+        """His units attacking yours: the lists the other way round, with tests of their own; the defaults until
+        one of his units is ticked."""
+        win = self.win
+        self.plan_two_units()
+        self.assertIn("Their swing (with nothing selected): 2 attacker(s) × 2 defender(s)", win.summary.text())
+        win.set_swing("theirs")
+        self.assertTrue(win.swing_btns["theirs"].isChecked())
+        self.assertIn("Not set yet", win.swing_note.text())
+        self.assertEqual((win.left.army.path, win.left.role), (self.selection.defender.path, "attacker"))
+        self.assertEqual((win.right.army.path, win.right.role), (self.selection.attacker.path, "defender"))
+        self.assertTrue(win.left.isVisible() and not win.panels["yours"][0].isVisible())
+        i = sorted(win.left.buildable)[0]
+        as_defender = lambda: win.store.get(win.left.army, "defender", win.left.army.labels[i]).included  # noqa: E731
+        before = as_defender()
+        win.left.toggle_unit(i)                                             # one of his units, a test of its own
+        self.assertIn("with the tests you give them", win.swing_note.text())
+        atts, defs, default = win.specs_for("theirs")
+        self.assertFalse(default)
+        self.assertEqual([a.name for a in atts], [win.left.army.labels[i]])
+        self.assertEqual(len(defs), 2)                                      # yours: none ticked here, nothing selected
+        self.assertTrue(win.left.plan(i).included)
+        self.assertEqual(as_defender(), before)                            # your swing's ticks: its own
+        win.set_swing("yours")
+        self.assertEqual(win.left.army.path, self.selection.attacker.path)
 
     def test_cancel(self):
         self.plan_two_units()

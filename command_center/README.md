@@ -155,8 +155,8 @@ command_center/
     sweep.py              build every test (and the variants the plan needs), run them as UWUr duels in
                           parallel worker processes
     results.py            filtering, hiding and aggregation (best / average / worst, phase totals)
-    planner.py            army plan: two battle rounds, targets and stratagems per turn, the opponent's
-                          answer, units' values, what is left poorly dealt with
+    planner.py            army plan: two swings (yours, his), targets and stratagems in each, the
+                          defender's answer, units' values, what is left poorly dealt with
     army_plans.py         saved army plans, one per pair of lists, shared with other windows
   ui/
     app.py                the Qt application, the launcher's window, opens tools
@@ -383,53 +383,79 @@ own best / average / worst attacker test) is added up, capped at the whole defen
 unit; the chance to destroy the unit becomes "destroyed in either phase". Phases are
 simulated separately, so a total doesn't account for Shooting casualties before the Fight.
 
+- **Two swings.** The Optimizer has a panel pair per swing (`OptimizerWindow.panels`, switched by
+  "Your swing" / "Their swing", `set_swing`): yours (the launcher's attacker list attacks, as before)
+  and theirs (the defender list's units as attackers, ours as defenders: the lists the other way
+  round, their tests saved under those roles in the plan store). The window's caches are keyed by
+  swing. Cogitate runs both swings' tests in one sweep (`gather`: `build_cases(..., direction,
+  first_id)`, `TestCase.direction` / `TestRecord.direction`). His swing falls back on the defaults
+  when none of his units is ticked in it (`specs_for`, `reverse_specs`: his units ticked in your swing,
+  nothing selected, charged in the Fight phase; ours with nothing selected), and on ours with nothing
+  selected when none of ours is.
 - **Army plan** (`analysis/planner.py`, the study and its decisions in `docs/optimizer-rework.md`) -
-  two battle rounds from our turn: ours, theirs, ours, theirs.
-  - *Our turns* (`TurnSolver`): each unit gets a slot per phase it has tests in (a target to shoot,
-    one to charge). An option is a target and a set of stratagems bought; its attack is the unit's
-    best test with them against the defender's best free choice (`TurnData.options`), with *charged*
-    and *in cover* weighed by their likelihood against their twins (`Settings.charged`, `cover`,
-    `cover_big` for MONSTER / VEHICLE units, read from `engine.profile`). The attacks into a unit are
-    convolved (models slain; wounds for a single model). Value removed = value × (λ · share +
-    (1 − λ) · P(destroyed)). Coverage first, then value; each stratagem once per phase, within the
-    CP (`Settings.cp_start`, `cp_gain`, `cp_other` per battle round; costs from the lists' stratagems).
-    The opponent answers each candidate plan with his defensive stratagems (tests of his with
-    stratagems), greedily by value taken away per CP, once per phase, within his CP. Search: greedy
-    starts (coverage first, value first), then local search (change a slot, swap two targets).
-  - *Playing a turn* (`Planner._play`): the plan's attacks into each unit are played by
-    `engine.sequence` (damage carried over), the likely charges and cover as separate sequences,
-    weighed (`MAX_COMBOS`). The unit's chance to be gone and its most likely surviving `UnitState`
-    start the next turn.
-  - *Their turns*: their units (tests with nothing selected, charged in the Fight phase:
-    `OptimizerWindow.reverse_specs`), as our turn left them, attack ours where they remove the most
-    value; no stratagems either way. Round 2's tests (ours, theirs) are run again with the units'
-    states (`Planner.run_cases`, cached: planning again reuses them).
-  - *Values* (`unit_values`): what each unit removes of the other army in a round (floors, both ways),
-    weighted by the value of what it removes, solved as a damped fixed point:
+  what each army does to the other: each side swings twice, the sides independent of each other.
+  - *A side's two swings* (`Planner._two_swings`): the 2nd is at what the 1st left of the other army
+    (`_after`: each unit's chance to be there, the value of what is left, its tests capped at the models
+    or wounds of its most likely state; UWUr plays it from that state, `Swing.states`), and counts for
+    `Settings.second` (⅔). The 2nd swing brings 1 CP more on each side and one more use of each stratagem
+    (`EXTRA_CP`, `EXTRA_USES`: 4 CP, 3 uses over both, still at most `uses` in a swing: `TurnSolver.limit`,
+    `enemy_limit`). Both players spend all they can on the 1st swing (the safer course: the most it can do
+    now, on either side), and the 2nd has what is left of their CP and uses.
+  - *A swing* (`Planner._swing`, `TurnSolver`): each attacker gets a slot per phase it has tests in (a
+    target to shoot, one to charge). An option is a target and a set of stratagems bought; its attack
+    is the unit's best test with them against the defender's best free choice (`TurnData.options`),
+    with *charged* and *in cover* weighed by their likelihood against their twins (`Settings.charged`,
+    `cover`, `cover_big` for MONSTER / VEHICLE units, read from `engine.profile`). The attacks into a
+    unit are convolved (models slain; wounds for a single model). Value removed = value × (λ · share +
+    (1 − λ) · P(destroyed)). Coverage first, then value; offensive stratagems within `Settings.cp_attack`
+    (3), each at most `Settings.uses` times (2: two turns' worth; costs from the lists' stratagems). The
+    defender answers each candidate with his defensive stratagems (tests of his with stratagems),
+    greedily by value taken away per CP, within `cp_defend` (3), each at most `uses` times. Search:
+    greedy starts (coverage first, value first), then local search (change a slot, swap two targets).
+    When his swing is the defaults, only his units whose melee removes more than their shooting, on
+    average over ours, charge (`chargers`). How long a stratagem lasts is UWUr's (`catalog.duration` /
+    `covers`, read by `OptimizerWindow.strat_durations`): one use of a lasting one (Instant of Grace, until
+    the next Command phase) covers a unit's shooting and its fight, charged once (`TurnSolver.spend`), and
+    the same for a defender's answer on a unit; an answer lasting for one attacking unit (Armour of
+    Contempt) protects from the attacker it saves most from only (`answer_to`).
+  - *Playing a swing* (`Planner._play`): its attacks into each unit are played by `engine.sequence`
+    (damage carried over), the likely charges and cover as separate sequences, weighed (`MAX_COMBOS`).
+  - *Values* (`unit_values`): what each unit removes of the other army (floors, both swings), weighted
+    by the value of what it removes, solved as a damped fixed point:
     `mine = μ · points + (1 − μ) · k · A · his` (and the other way), each army's total kept at its
     points. μ is the "points ↔ value in this game" slider.
-  - *CP for round 2*: round 1 may keep one CP for round 2 when it is worth more there (twice at most).
-  - *Report* (`Planner.report`): per enemy unit its status (unanswered, under-answered,
-    buff-dependent, fragile, overcommitted, answered), round 1's answer with and without stratagems,
-    the best any one unit does to it alone, how many units answer it alone, the chance it is gone by
-    each round; the enemy units grouped by profile (`profile_label`, from `engine.profile`), the gaps
-    first; per unit of ours its value, what the plan loses without it, its best alone, regret, edge.
+  - *Report* (`Planner._report`, per side; `_part`, per swing): per unit attacked its status
+    (unanswered, under-answered, buff-dependent, fragile, overcommitted, answered), what both swings remove
+    of it and their chance to destroy it, the 1st without stratagems, the best any one unit does to it
+    alone (and who), who deals with it alone; the units attacked grouped by profile (`profile_label`, from `engine.profile`), the gaps
+    first; per attacker its attacks, what the swing loses without it, its best alone, regret, edge.
+  - *The tab* shows the conclusions first: a line (what each swing removes), the enemy units needing
+    attention (statuses but answered, as links), our units at risk in his swing (destroyed at least
+    half the time) and the profiles with gaps. Then the **Swings** (`optimizer/turn_map.py`: a painted
+    map per side, both its swings on it, our units left and theirs right, an arrow per attack, blue to
+    shoot, orange to charge, solid in the 1st swing, dashed in the 2nd (`Link.second`), its width what it
+    does alone, the stratagems bought on it; on each unit hit, a bar of what is expected to be left of it
+    and of what each swing removes (`Node.losses`: the 1st in green on theirs, red on ours, the 2nd in a
+    darker shade, next to what is left), its chance to be destroyed, and the stratagems answered with;
+    an attacker faded when it does nothing). A unit clicked (on the map, in the attention line or in a
+    table) shows its details beside the map (`show_unit`: its status and the sentence behind it, the
+    attacks on it, the best answer alone, without stratagems, who deals with it alone, what it does in
+    the other swing; for ours, its attacks and the tests used, contribution, regret, edge, what hits
+    it). The tables (their units, ours, profiles) hold every number. The settings are folded
+    (**Settings**: the value slider, the CP and uses, the likelihoods; numbers in `widgets.SpinBox`, its
+    arrows drawn as `Combo`'s); the top bar and the filters are hidden on this tab (`_tab_changed`), as
+    they only drive the matrix (and which tests the next plan uses).
   - The plan is made on a thread of its own when the results open, and again on **Make the plan**
     (settings changed, tests hidden). It is saved, one per pair of lists (attacker list, defender list,
-    user_data/army_plans.json): each unit's 1st and 2nd target are its first turn's, the most valuable
-    first, and the settings. Other windows read it through `ctx.army_plans`:
+    user_data/army_plans.json): each unit's 1st and 2nd target are its targets in our swing, the most
+    valuable first, and the settings. Other windows read it through `ctx.army_plans`:
     `get(attacker_list, defender_list)`, then `targets_of(unit)` / `attackers_of(unit)` (any unit of a
     group finds it), and `subscribe(callback)` to hear about changes.
-  - Not modelled: our units fighting back in their turn, their offensive stratagems, our defensive
-    ones, whether a charge can reach (beyond its likelihood).
-- **Matrix** - attackers x defenders heatmap; click a cell for every test behind it,
-  right-click to hide the pairing.
-- **Best attackers into... / Best targets for...** - ranked stems, lined up on a horizontal
-  baseline with the best on the left (`charts.StemChart`); click a stem to hide
-  that scenario and let the unit's next best one take its place. The **Tests** drop-down picks
-  what a unit's stem is: its Best, its Worst or the Average of its tests (the top bar's
-  "Attacker tests", which it sets and follows), or All of them, each with a stem of its own.
-- **All tests** - sortable table; tick / untick rows to hide them.
+  - Not modelled: a timeline (the swings are independent, at full strength), whether a charge can
+    reach (beyond its likelihood).
+- **Matrix** - attackers x defenders heatmap, of one swing (**Swing**: `matrix_swing`, a `ResultSet` per
+  swing, each with its filters and hidden tests); click a cell for every test behind it, right-click to
+  hide the pairing.
 - Filters on the left (attackers, defenders, phase, scenarios), metric
   (damage, models slain, % wounds, wipe chance, points removed, points per 100 pts),
   best / average / worst over attacker scenarios and defender tests, CSV export.

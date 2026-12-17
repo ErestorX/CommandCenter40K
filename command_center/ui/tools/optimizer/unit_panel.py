@@ -9,8 +9,8 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
 
-from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, TestPackage, UnitPlan, test_count, type_picked,
-                                          hunter_hint, weapon_key,
+from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, YOURS, TestPackage, UnitPlan,
+                                          alternatives_hint, hunter_hint, test_count, type_picked, weapon_key,
                                           weapon_on)
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
@@ -28,9 +28,10 @@ ON = "✓"
 
 
 class UnitPlanPanel(Panel):
-    def __init__(self, win: "OptimizerWindow", army: SavedList, role: str):
+    def __init__(self, win: "OptimizerWindow", army: SavedList, role: str, swing: str = YOURS):
+        """swing: the one it belongs to (YOURS: your units attack; THEIRS: his)."""
         super().__init__()
-        self.win, self.army, self.role = win, army, role
+        self.win, self.army, self.role, self.swing = win, army, role, swing
         self.engine = win.ctx.engine
         self.store = win.store
         self.index: int | None = None
@@ -183,15 +184,15 @@ class UnitPlanPanel(Panel):
                                      color=C["def"] if m.is_character else None)
         if self.role == ATTACKER:
             self._refresh_weapons()
-        self.options.set_support(self.win.unit_support(self.role, self.index))
+        self.options.set_support(self.win.unit_support(self.role, self.index, self.swing))
         self._show_options()
         self._refresh_tests()
 
     def _show_options(self):
         """What UWUr offers the unit, with what the units ticked to support it lend."""
         o = self.options
-        o.show_options(self.win.unit_options(self.role, self.index, support=tuple(o.support())),
-                       self.win.unit_rules(self.role, self.index))
+        o.show_options(self.win.unit_options(self.role, self.index, support=tuple(o.support()), swing=self.swing),
+                       self.win.unit_rules(self.role, self.index, self.swing))
 
     def _show_rules(self):
         if self.index is not None:
@@ -203,11 +204,15 @@ class UnitPlanPanel(Panel):
         the Hunter ones: UWUr uses them against the units they can target)."""
         return [(ph, w, p) for ph in PHASES for w in self.win.weapons(self.army, self.index, ph) for p in w.choices()]
 
-    def _profile(self, built, weapon: str, profile: str):
+    def _profile(self, built, choice, profile: str):
+        """The profile a row shows: of that name, and ranged or melee as the weapon (uwur WeaponChoice) is (a
+        Guardian Spear has a ranged and a melee profile, both named "Guardian Spear")."""
         for m in built.unit.models:
             for w in m.weapons:
-                if w.name == weapon:
-                    return next((p for p in w.profiles if p.name == profile), None)
+                if w.name == choice.name:
+                    found = next((p for p in w.profiles if p.name == profile and p.is_melee == choice.melee), None)
+                    if found:
+                        return found
         return None
 
     def _refresh_weapons(self):
@@ -216,15 +221,16 @@ class UnitPlanPanel(Panel):
         plan, built = self.plan(self.index), self.built()
         for i, (ph, w, prof) in enumerate(self.weapon_rows()):
             on = weapon_on(plan, ph, w, prof)
-            p = self._profile(built, w.name, prof)
+            p = self._profile(built, w, prof)
             if p is None:
                 continue
             item = t.add_row((ON if on else "", "Shoot" if ph == "shooting" else "Fight", w.count, prof,
                               "Melee" if p.range is None else f'{p.range}"', str(p.A),
                               f"{p.skill}+" if p.skill else "N/A", p.S, str(p.AP), str(p.D),
                               ", ".join(ability_label(a) for a in p.abilities)), key=i, color=None if on else C["dim"])
-            if w.hunter:
-                item.setToolTip(3, hunter_hint(w))
+            tip = "\n".join(t for t in (hunter_hint(w), alternatives_hint(w)) if t)
+            if tip:
+                item.setToolTip(3, tip)
 
     def toggle_weapon(self, row: int):
         """Include or exclude the weapon on a row of the table (its other profiles go off)."""
@@ -233,6 +239,14 @@ class UnitPlanPanel(Panel):
         ph, w, prof = self.weapon_rows()[row]
         plan = self.plan(self.index)
         on = not weapon_on(plan, ph, w, prof)
+        choices = self.win.weapons(self.army, self.index, ph)
+        alts = [x for x in choices if x.name in (getattr(w, "alternatives", None) or [])]
+        if not on and any(weapon_on(plan, ph, x, p) for x in alts for p in x.choices()):
+            on = True                           # one of several alternatives ticked: it alone fights
+        if on:
+            for x in alts:                      # a model fights with one melee weapon: the others off
+                for p in x.profiles:
+                    plan.weapons[weapon_key(ph, x.name, p)] = False
         if on:                                  # its type for every model (24.07)
             choices = self.win.weapons(self.army, self.index, ph)
             turn_on, turn_off = type_picked(choices, w)

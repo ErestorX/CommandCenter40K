@@ -6,8 +6,8 @@ from typing import Callable
 from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QGridLayout, QHeaderView, QLabel,
-                               QLayout, QPushButton, QRadioButton, QSizePolicy, QStyle, QStyleOptionComboBox, QTreeWidget,
-                               QTreeWidgetItem, QWidget)
+                               QLayout, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QStyle, QStyleOptionComboBox,
+                               QStyleOptionSpinBox, QTreeWidget, QTreeWidgetItem, QWidget)
 
 from command_center.ui.palette import C
 
@@ -377,6 +377,36 @@ class Combo(QComboBox):
         arrow.lineTo(c.x(), c.y() + 2.5)
         arrow.closeSubpath()
         p.fillPath(arrow, QColor(C["ink"] if self.isEnabled() else C["dim"]))
+
+
+class SpinBox(QSpinBox):
+    """A number to step up and down, in the theme's colours, with its arrows drawn (styled buttons have none of
+    their own)."""
+
+    def __init__(self, lo: int, hi: int, value: int, suffix: str = "", tip: str = ""):
+        super().__init__()
+        self.setRange(lo, hi)
+        self.setValue(value)
+        self.setSuffix(suffix)
+        self.setToolTip(tip)
+
+    def paintEvent(self, event):
+        super().paintEvent(event)
+        option = QStyleOptionSpinBox()
+        self.initStyleOption(option)
+        p = QPainter(self)
+        p.setRenderHint(QPainter.Antialiasing)
+        for control, up, can in ((QStyle.SC_SpinBoxUp, True, self.value() < self.maximum()),
+                                 (QStyle.SC_SpinBoxDown, False, self.value() > self.minimum())):
+            box = self.style().subControlRect(QStyle.CC_SpinBox, option, control, self)
+            c = QPointF(box.center()) + QPointF(0.5, 0.5)
+            tip, base = (-1.8, 1.8) if up else (1.8, -1.8)
+            arrow = QPainterPath()
+            arrow.moveTo(c.x() - 3.5, c.y() + base)
+            arrow.lineTo(c.x() + 3.5, c.y() + base)
+            arrow.lineTo(c.x(), c.y() + tip)
+            arrow.closeSubpath()
+            p.fillPath(arrow, QColor(C["ink"] if self.isEnabled() and can else C["dim"]))
 
 
 class EyeButton(QWidget):

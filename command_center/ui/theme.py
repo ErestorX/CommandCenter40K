@@ -77,7 +77,13 @@ QTabBar::tab:selected {{ color: {ink}; background: {panel}; border-bottom-color:
 QSplitter::handle {{ background: {bg}; }}
 QSplitter::handle:horizontal {{ width: 6px; }}
 QSplitter::handle:vertical {{ height: 6px; }}
-QSpinBox {{ background: {field}; color: {ink}; border: 1px solid {line}; padding: 2px 4px; }}
+QSpinBox {{ background: {field}; color: {ink}; border: 1px solid {line}; padding: 2px 4px; padding-right: 18px; }}
+QSpinBox::up-button, QSpinBox::down-button {{ background: {raised}; border-left: 1px solid {line}; width: 16px; }}
+QSpinBox::up-button {{ subcontrol-origin: border; subcontrol-position: top right; }}
+QSpinBox::down-button {{ subcontrol-origin: border; subcontrol-position: bottom right;
+    border-top: 1px solid {line}; }}
+QSpinBox::up-button:hover, QSpinBox::down-button:hover {{ background: {hover}; }}
+QSpinBox::up-arrow, QSpinBox::down-arrow {{ image: none; width: 0px; height: 0px; }}
 QSlider::groove:horizontal {{ height: 6px; background: {field}; border: 1px solid {line}; }}
 QSlider::handle:horizontal {{ width: 12px; margin: -6px 0; background: {raised}; border: 1px solid {line};
     border-top-color: #4a4a55; border-left-color: #4a4a55; }}

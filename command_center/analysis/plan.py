@@ -25,6 +25,7 @@ PHASE_LABEL = {SHOOTING: "Shooting", FIGHT: "Fight"}
 NOTHING = "Nothing selected"
 CHARGED = "attacker.charged"             # board states the army plan weighs by their likelihood
 IN_COVER = "target.in_cover"
+YOURS, THEIRS = "yours", "theirs"           # the two swings: your units into his, his into yours
 
 
 @dataclass
@@ -231,6 +232,14 @@ def weapon_on(plan: UnitPlan, phase: str, choice, profile: str) -> bool:
     if any(plan.weapons.get(weapon_key(phase, choice.name, h)) for h in choice.hunter):
         return profile == (choice.default or choice.choices()[0])
     return plan.weapons.get(weapon_key(phase, choice.name, profile), profile == choice.default)
+
+
+def alternatives_hint(choice) -> str:
+    """A melee weapon a model must choose between others to fight with (uwur WeaponChoice.alternatives): which.
+    "" if none."""
+    alts = getattr(choice, "alternatives", None) or []
+    return (f"One of {', '.join([choice.name, *alts])} fights (one melee weapon per model). Ticked together, UWUr "
+            "picks the better against each target; tick one to choose it.") if alts else ""
 
 
 def hunter_hint(choice) -> str:

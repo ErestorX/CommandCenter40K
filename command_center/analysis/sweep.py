@@ -19,7 +19,7 @@ from concurrent.futures import ProcessPoolExecutor, as_completed
 from dataclasses import asdict, dataclass, field
 from typing import Callable
 
-from command_center.analysis.plan import ATTACKER, CHARGED, IN_COVER, PHASE_LABEL, TestPackage
+from command_center.analysis.plan import ATTACKER, CHARGED, IN_COVER, PHASE_LABEL, YOURS, TestPackage
 
 USER, FLOOR, TWIN = "", "floor", "twin"          # where a test comes from: the user's, or one of its variants
 
@@ -62,6 +62,7 @@ class TestCase:
     att_kind: str = USER
     def_kind: str = USER
     turn: str = "attacker"                     # Conditions.turn: every test is played in the attacker's turn
+    direction: str = YOURS                     # the swing it belongs to: YOURS (your units attack) or THEIRS
 
 
 @dataclass
@@ -98,6 +99,7 @@ class TestRecord:
     def_flags: list[str] = field(default_factory=list)
     att_kind: str = USER       # USER, FLOOR or TWIN
     def_kind: str = USER
+    direction: str = YOURS     # the swing: YOURS (your units attack) or THEIRS (his)
     wounds_dist: list[float] = field(default_factory=list)     # P(k wounds lost), k = 0..wounds
     kills_dist: list[float] = field(default_factory=list)      # P(k models slain), k = 0..models
 
@@ -127,7 +129,9 @@ def variants(tests: list[TestPackage], role: str) -> dict[str, tuple[TestPackage
     return out
 
 
-def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) -> list[TestCase]:
+def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec], direction: str = YOURS,
+                first_id: int = 0) -> list[TestCase]:
+    """direction: the swing the tests belong to; first_id: the first test's id (both swings run together)."""
     cases: list[TestCase] = []
     for a in attackers:
         for d in defenders:
@@ -140,8 +144,9 @@ def build_cases(attackers: list[AttackerSpec], defenders: list[DefenderSpec]) ->
                 dfn = variants(d.tests.get(phase, []), "defender")
                 for at, ak in att.values():
                     for dt, dk in dfn.values():
-                        cases.append(TestCase(len(cases), a.name, d.name, phase, at, dt, a.points, d.points,
-                                              a.side, d.side, weapons, seed, a.helpers, d.helpers, ak, dk))
+                        cases.append(TestCase(first_id + len(cases), a.name, d.name, phase, at, dt, a.points,
+                                              d.points, a.side, d.side, weapons, seed, a.helpers, d.helpers, ak, dk,
+                                              direction=direction))
     return cases
 
 
@@ -197,7 +202,7 @@ def run_case(case: TestCase, trials: int, engine=None) -> TestRecord:
     which = dict(att_key=test_key(case.att_test), def_key=test_key(case.def_test),
                  att_strats=list(case.att_test.stratagems), def_strats=list(case.def_test.stratagems),
                  att_flags=list(case.att_test.flags), def_flags=list(case.def_test.flags),
-                 att_kind=case.att_kind, def_kind=case.def_kind)
+                 att_kind=case.att_kind, def_kind=case.def_kind, direction=case.direction)
     try:
         att, dfn, cond = case_sides(case)
         r = engine.duel(att, dfn, cond, weapons=case.weapons, trials=trials, seed=case.seed)

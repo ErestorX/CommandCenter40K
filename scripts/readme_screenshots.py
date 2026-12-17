@@ -104,10 +104,11 @@ def main(out: Path, only: set[str]) -> None:
         pump(until=lambda: bool(win.result_windows))
         res = win.result_windows[-1]
         pump(until=lambda: res.plan is not None)                # the army plan: made on a thread of its own
-        res.plan_tabs.setCurrentIndex(1)                        # their units: how each is dealt with
+        res.show_unit(res.turn_map.right[0].key)                # the map of the first turn, a unit's why beside it
         for tab, name in ((0, "optimizer-army-plan"), (1, "optimizer-matrix")):
             res.nb.setCurrentIndex(tab)
             if tab == 1:
+                pump(until=lambda: res._matrix_cache is not None)
                 res._cell_click(4, 1)                           # a pairing's tests, under the matrix
             shot(name, res)
         res.close()

@@ -68,6 +68,50 @@ class HunterTest(unittest.TestCase):
         left.toggle_weapon(row)
         self.assertNotIn(RIFLE, left.selected_weapons())
 
+    def test_a_weapon_with_a_ranged_and_a_melee_profile(self):
+        """A Guardian Spear has a ranged and a melee profile, both named "Guardian Spear": each phase's table shows
+        its own."""
+        from command_center.ui.registry import Selection
+        from command_center.ui.tools.optimizer.window import OptimizerWindow
+        army = save_list(ArmyList("adeptus_custodes", ["Lions of the Emperor"], name="Spears",
+                                  force_disposition="Take and Hold", units=[UnitSpec("Allarus Custodians")]),
+                         self.folder / "Spears.json")
+        sel = Selection(army, load_list(FIXTURE_ENEMY))
+        win = self.app.open_tool("auspex", sel)
+        self.addCleanup(win.close)
+        rows = {ph: None for ph in ("shooting", "fight")}
+        for ph in rows:
+            win.set_phase(ph)
+            row = next(i for i, (w, _) in enumerate(win.left._rows()) if w.name == "Guardian Spear")
+            rows[ph] = win.left.weapons_tree.row(row).text(3)               # the range column
+        self.assertEqual(rows, {"shooting": '24"', "fight": "Melee"})
+        opt = OptimizerWindow(self.app, sel, PlanStore(self.folder / "spears.json"))
+        self.addCleanup(opt.close)
+        texts = {ph: opt.left.weapons_tree.row(i).text(4) for i, (ph, w, _) in enumerate(opt.left.weapon_rows())
+                 if w.name == "Guardian Spear"}
+        self.assertEqual(texts, {"shooting": '24"', "fight": "Melee"})
+
+    def test_one_melee_weapon_of_several(self):
+        """Lucius fights with his Blade of the Laer or his Lash of Torment: both ticked, UWUr picks; one clicked,
+        it alone fights."""
+        from command_center.ui.registry import Selection
+        army = save_list(ArmyList("emperors_children", ["Mercurial Host"], name="Lucius",
+                                  force_disposition="Take and Hold", units=[UnitSpec("Lucius the Eternal")]),
+                         self.folder / "Lucius.json")
+        win = self.app.open_tool("auspex", Selection(army, load_list(FIXTURE_ENEMY)))
+        self.addCleanup(win.close)
+        win.set_phase("fight")
+        left = win.left
+        rows = [w.name for w, _ in left._rows()]
+        self.assertEqual(sorted(rows), ["Blade of the Laer", "Lash of Torment"])
+        self.assertEqual(sorted(left.selected_weapons()), sorted(rows))      # both: UWUr picks per target
+        self.assertIn("One of", left.weapons_tree.row(0).toolTip(2))
+        lash = rows.index("Lash of Torment")
+        left.toggle_weapon(lash)                                             # clicked, both ticked: it alone
+        self.assertEqual(left.selected_weapons(), ["Lash of Torment"])
+        left.toggle_weapon(rows.index("Blade of the Laer"))                  # the other: the lash goes off
+        self.assertEqual(left.selected_weapons(), ["Blade of the Laer"])
+
     def test_optimizer(self):
         from command_center.ui.tools.optimizer.window import OptimizerWindow
         win = OptimizerWindow(self.app, self.selection, PlanStore(self.folder / "plans.json"))

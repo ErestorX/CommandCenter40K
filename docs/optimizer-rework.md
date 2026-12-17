@@ -2,6 +2,12 @@
 
 Branch `optimizer-rework`, started 2026-12-15.
 
+**Simplified** (2026-12-16): the two-round timeline (turns in sequence, damaged units, CP banked)
+skewed the plan towards one course of events. The plan is now two independent swings at full strength,
+your units at his and his at yours, each with 3 CP to attack (each stratagem at most twice) and 3 CP to
+answer (the same), and his swing has tests of its own, set like yours. Section 8's turn by turn plan is
+superseded; `command_center/README.md` describes what is built.
+
 **Status: implemented** (2026-12-15), on UWUr `2b16290` and its planning blocks
 (`docs/request-optimizer-blocks-done.md`): `command_center/analysis/planner.py`, the Army plan tab of the
 results window, `tests/test_planner.py`. What was built, and what it leaves out, is in

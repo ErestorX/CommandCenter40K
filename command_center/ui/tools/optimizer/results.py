@@ -1,28 +1,32 @@
-"""Results explorer for the Engagement Optimizer: army plan, matrix, rankings and a table, with filters and hideable
-data points. Every view reads the same ResultSet, so hiding or filtering applies everywhere.
-The matrix and rankings show one phase, or the total of both (Shooting + Fight).
+"""Results of the Engagement Optimizer: the army plan, and the matrix to explore the tests behind it, with filters
+and hideable data points (the plan uses the tests that pass them). The matrix shows one phase, or the total of
+both (Shooting + Fight).
 
 The army plan (analysis/planner.py) is made on a thread of its own when the window opens, and again on
-"Make the plan": it runs tests of its own (the second round, his turns), kept for the next plan."""
+"Make the plan". Both swings' tests are here: the Matrix shows one swing at a time (Swing)."""
 from __future__ import annotations
 
 from dataclasses import replace
+from html import escape
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QColor, QFont
-from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QSlider, QSpinBox, QSplitter, QTabWidget, QTreeWidget,
-                               QTreeWidgetItem, QVBoxLayout, QWidget)
+from PySide6.QtWidgets import (QFileDialog, QHBoxLayout, QSlider, QSplitter, QTabWidget, QTextBrowser,
+                               QTreeWidget, QTreeWidgetItem, QVBoxLayout, QWidget)
 
 from command_center.analysis.army_plans import PlanEntry, PlanTarget, SavedPlan, units_of
 from command_center.lists.split import to_json
-from command_center.analysis.planner import Cancelled, PlanInputs, Planner, Settings, score
+from command_center.analysis.plan import PHASE_LABEL, THEIRS, YOURS
+from command_center.analysis.planner import GOOD, Cancelled, PlanInputs, Planner, Settings, score
 from command_center.analysis.results import ATT_MODES, DEF_MODES, DIMS, METRICS, PHASE_VIEWS, TOTAL, Agg, ResultSet
-from command_center.analysis.sweep import TestRecord, run_sweep, to_csv
-from command_center.ui.charts import INK_3, SLOTS, BarChart, BarItem, Heatmap, StemChart
+from command_center.analysis.sweep import TestRecord, to_csv
+from command_center.ui.charts import INK_3, SLOTS, BarChart, BarItem, Heatmap
+from command_center.ui.richtext import STYLE as RICH_STYLE
 from command_center.ui.screen import screen_height
 from command_center.ui.theme import C
-from command_center.ui.widgets import Combo, Panel, Table, button, label
+from command_center.ui.tools.optimizer.turn_map import Link, Node, TurnMap
+from command_center.ui.widgets import Combo, Panel, SpinBox, Table, button, label
 from command_center.ui.worker import Task
 
 if TYPE_CHECKING:
@@ -32,11 +36,38 @@ if TYPE_CHECKING:
 PHASE_COLOR = {"Shooting": SLOTS[0], "Fight": SLOTS[1]}
 LEGEND = [("Shooting", SLOTS[0]), ("Fight", SLOTS[1])]
 MIXED = INK_3
-PLAN, MATRIX, INTO, FROM, TABLE = range(5)        # the tabs, in their order
-STATUS_TIP = ("Unanswered: none of your units does much to it, even buffed · Under-answered: not dealt with in "
-              "two rounds · Buff-dependent: dealt with only with stratagems · Fragile: only one of your units can "
+PLAN, MATRIX = range(2)     # the tabs, in their order
+SWINGS = {YOURS: "Your swing", THEIRS: "His swing"}
+ATTENTION = ("Unanswered", "Under-answered", "Buff-dependent", "Fragile", "Overcommitted")   # the worst first
+PLAN_HELP = ("Each side swings twice: your units at his, then at what that left of them; his units at yours, as if "
+             "you had never struck first, then at what that left. A 2nd swing counts for two thirds of the 1st. In "
+             "a swing each unit gets a target to shoot and one to charge; the attacker's offensive stratagems go "
+             "where they change the most, within its CP (3, and 1 more for the 2nd swing), each at most twice in a "
+             "swing and three times in both, as much as can be spent going into the 1st swing; every enemy unit is targeted first if there are the units for it, then "
+             "the value removed counts. The defender answers with his defensive stratagems, within his CP (the "
+             "same). Charges and cover count by their likelihood; UWUr plays each swing, damage carried over.")
+SWING_BUTTONS = [(YOURS, "Your swings"), (THEIRS, "His swings")]
+STATUS_TIP = ("Unanswered: none of your units does much to it, even buffed · Under-answered: your swings don't "
+              "deal with it · Buff-dependent: dealt with only with stratagems · Fragile: only one of your units can "
               "deal with it · Overcommitted: little value, much sent at it · Answered")
 FILTERS_WIDTH = 290         # the filters' panel, to begin with: its edge can be dragged
+
+
+def status_reason(u: dict) -> str:
+    """Why an enemy unit has its status (Planner.report's unit), in a sentence."""
+    pct = lambda v: f"{v:.0%}"                          # noqa: E731
+    return {
+        "Unanswered": f"none of your units removes even a quarter of it alone, stratagems bought "
+                      f"(best: {u['best_by'] or 'none'}, {pct(u['ideal'])}).",
+        "Under-answered": f"your two swings don't deal with it: they remove {pct(u['share'])}, destroy it "
+                          f"{pct(u['p'])}.",
+        "Buff-dependent": f"your 1st swing deals with it ({pct(u['first'])}) only with stratagems: "
+                          f"{pct(u['without_buys'])} without.",
+        "Fragile": f"only {', '.join(u.get('answerers') or []) or 'one unit'} deals with it alone: lose it, and "
+                   f"nothing else does.",
+        "Overcommitted": f"worth little ({u['value']:.0f}), much is sent at it.",
+        "Answered": f"dealt with: your two swings remove {pct(u['share'])}, destroy it {pct(u['p'])}.",
+    }[u["status"]]
 
 
 def _inv(d: dict[str, str]) -> dict[str, str]:
@@ -62,13 +93,13 @@ class ResultsWindow(QWidget):
         self.setAttribute(Qt.WA_DeleteOnClose)
         self.setMinimumWidth(1100)
         screen_height(self, 1500, parent)
-        self.rs = ResultSet(records)
+        self.rs_by = {sw: ResultSet([r for r in records if r.direction == sw]) for sw in SWINGS}
+        self.rs = self.rs_by[YOURS]                 # the swing the matrix shows
         self.all_records = records                  # with the variants the plan needs (TestRecord.implicit)
         self.inputs = inputs
-        self.ctx, self.workers = parent.ctx, parent.workers
+        self.ctx = parent.ctx
         self.plan = None
         self._planning = self._closing = False
-        self._plan_cache: dict = {}                 # the plan's own tests, kept for the next plan
         self.selection = selection
         self.splits = {role: to_json(c) for role, c in (splits or {}).items() if c}
         self.plans = parent.ctx.army_plans          # the army plan is saved there for other windows
@@ -94,6 +125,9 @@ class ResultsWindow(QWidget):
             top.addWidget(cb)
             top.addSpacing(10)
             return cb
+        self.swing_box = choice("Swing", list(SWINGS.values()), SWINGS[YOURS])
+        self.swing_box.activated.disconnect()
+        self.swing_box.activated.connect(lambda _i: self.matrix_swing(_inv(SWINGS)[self.swing_box.currentText()]))
         self.phase_view = choice("Phase", list(PHASE_VIEWS.values()),
                                  PHASE_VIEWS.get(self._saved.get("phase"), PHASE_VIEWS[TOTAL]))
         self.metric_box = choice("Metric", [m.label for m in METRICS.values()], METRICS["dmg_mean"].label)
@@ -108,7 +142,10 @@ class ResultsWindow(QWidget):
         self.unhide_btn = button("Show hidden", self.unhide)
         top.addWidget(self.unhide_btn)
         top.addWidget(button("Export CSV…", self.export))
-        outer.addLayout(top)
+        self.explore_bar = QWidget()                    # the exploration's settings: not on the army plan's tab
+        top.setContentsMargins(0, 0, 0, 0)
+        self.explore_bar.setLayout(top)
+        outer.addWidget(self.explore_bar)
 
         # ---- body: filters | views ---------------------------------------------------------------
         body = QSplitter(Qt.Horizontal)
@@ -127,6 +164,7 @@ class ResultsWindow(QWidget):
         self.filters.itemClicked.connect(lambda item, _col: self.toggle_filter(*item.data(0, Qt.UserRole)))
         col.addWidget(self.filters, 1)
         body.addWidget(side)
+        self.filter_panel = side
 
         self.nb = QTabWidget()
         body.addWidget(self.nb)
@@ -134,14 +172,11 @@ class ResultsWindow(QWidget):
         body.setSizes([FILTERS_WIDTH, 10 * FILTERS_WIDTH])
         self._build_plan_tab()
         self._build_matrix_tab()
-        self._build_rank_tab("into")
-        self._build_rank_tab("from")
-        self._build_table_tab()
-        self.nb.currentChanged.connect(lambda _i: self.refresh())
+        self.nb.currentChanged.connect(lambda _i: self._tab_changed())
 
         self._fill_filters()
         self._ready = True
-        self.refresh()
+        self._tab_changed()
         self.make_plan()
 
     # ------------------------------------------------------------------ settings
@@ -225,16 +260,103 @@ class ResultsWindow(QWidget):
     def _build_plan_tab(self):
         tab, col = _tab()
         self.nb.addTab(tab, "Army plan")
-        col.addWidget(label("Army plan: two battle rounds, from your turn", "h2"))
-        col.addWidget(label(
-            "Your turns: each unit gets a target to shoot and one to charge, and your stratagems are spent within "
-            "your CP, each once per phase, where they change the most. Every enemy unit is targeted first if you "
-            "have the units for it, then the value removed counts. Your opponent answers with his defensive "
-            "stratagems within his CP. Their turns: his units, as your turn left them, attack yours. Charges and "
-            "cover are weighed by their likelihood; the turns are played by UWUr, damage carried over. Uses the "
-            "tests that pass the filters and aren't hidden.", "muted", wrap=True))
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.plan_summary = label("", wrap=True)                # the conclusion, in a line
+        self.plan_summary.setStyleSheet("font-size: 12pt; font-weight: bold;")
+        head.addWidget(self.plan_summary, 1)
+        how = label("How it works", "muted")
+        how.setToolTip(PLAN_HELP)
+        head.addWidget(how, 0, Qt.AlignVCenter)
+        self.settings_btn = button("Settings", self._toggle_settings)
+        self.settings_btn.setCheckable(True)
+        head.addWidget(self.settings_btn, 0, Qt.AlignVCenter)
+        self.plan_btn = button("Make the plan", self.make_plan, "accent")
+        head.addWidget(self.plan_btn, 0, Qt.AlignVCenter)
+        col.addLayout(head)
+        self.settings_box = self._build_settings()
+        self.settings_box.hide()
+        col.addWidget(self.settings_box)
+        self.plan_status = label("", "muted", wrap=True)
+        col.addWidget(self.plan_status)
+        self.attention = label("", wrap=True)                   # what needs attention: links to its details
+        self.attention.setTextFormat(Qt.RichText)
+        self.attention.linkActivated.connect(self.show_unit)
+        col.addWidget(self.attention)
         col.addSpacing(6)
+
+        self.plan_tabs = QTabWidget()
+        col.addWidget(self.plan_tabs, 1)
+        swings, scol = _tab(6)
+        bar = QHBoxLayout()
+        bar.setSpacing(4)
+        self.swing_btns = {}
+        for sw, text in SWING_BUTTONS:
+            b = button(text, lambda sw=sw: self.show_swing(sw))
+            b.setCheckable(True)
+            bar.addWidget(b)
+            self.swing_btns[sw] = b
+        bar.addSpacing(10)
+        self.swing_caption = label("", "muted", wrap=True)      # what the swing spends
+        bar.addWidget(self.swing_caption, 1)
+        scol.addLayout(bar)
+        scol.addSpacing(4)
+        split = QSplitter(Qt.Horizontal)
+        self.turn_map = TurnMap(on_select=self.show_unit)
+        split.addWidget(self.turn_map)
+        self.details = QTextBrowser()
+        self.details.setOpenLinks(False)
+        self.details.anchorClicked.connect(lambda url: self.show_unit(url.toString()))
+        self.details.document().setDefaultStyleSheet(RICH_STYLE)
+        self.details.document().setDocumentMargin(12)
+        split.addWidget(self.details)
+        split.setStretchFactor(0, 1)
+        split.setSizes([1000, 380])
+        scol.addWidget(split, 1)
+        self.plan_tabs.addTab(swings, "Swings")
+
+        def table(columns, widths):
+            t = Table([c[:2] for c in columns], widths, rows=8, selectable=False)
+            for i, c in enumerate(columns):
+                if len(c) > 2:
+                    t.headerItem().setToolTip(i, c[2])
+            t.itemClicked.connect(lambda item, _c: self.show_unit(item.data(0, Qt.UserRole), swings=True))
+            return t
+        self.plan_units = table([
+            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
+            ("status", "Status", STATUS_TIP),
+            ("share", "Removed", "What your two swings remove of it (expected)"),
+            ("p", "Destroyed", "The chance your two swings destroy it"),
+            ("ideal", "Best alone", "The most any one of your units does to it alone, stratagems bought"),
+            ("nobuy", "No CP", "What your 1st swing does to it with no stratagem"),
+            ("red", "Answers", "How many of your units deal with it alone (half of it, at least)"),
+            ("profile", "Profile")],
+            [-220, 44, 52, 128, 64, 70, 76, 56, 64, -200])
+        self.plan_tabs.addTab(self.plan_units, "Their units")
+        self.plan_mine = table([
+            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
+            ("does", "In your swings", "The value your swings lose without it (the 2nd counting for two thirds)"),
+            ("best", "Alone, at best", "The most value it removes alone, on its best target"),
+            ("regret", "Regret", "Alone at best, less what it does in the plan: sent to cover a gap"),
+            ("edge", "Edge", "On its main target: how much more it does than your next best unit"),
+            ("lost", "His swings", "What his two swings remove of it, and the chance they destroy it")],
+            [-240, 46, 56, 96, 110, 70, 70, 110])
+        self.plan_tabs.addTab(self.plan_mine, "Your units")
+        self.plan_profiles = table([("profile", "Profile"), ("units", "Units"),
+                                    ("best", "Best alone", "The most any one of your units does to one of them"),
+                                    ("gone", "Destroyed", "The best chance your swing destroys one of them"),
+                                    ("status", "Statuses")], [-240, -320, 84, 70, -200])
+        self.plan_tabs.addTab(self.plan_profiles, "Profiles")
+        self._swing = YOURS
+        self._details_help()
+        self._show_mu()
+
+    def _build_settings(self) -> Panel:
         s = self.settings
+        box = Panel()
+        col = QVBoxLayout(box)
+        col.setContentsMargins(10, 8, 10, 8)
+        col.setSpacing(6)
         row = QHBoxLayout()
         row.setSpacing(8)
         row.addWidget(label("A unit's value:  its points"))
@@ -252,30 +374,28 @@ class ResultsWindow(QWidget):
         row.addWidget(self.mu_lbl)
         row.addStretch(1)
         col.addLayout(row)
-        col.addSpacing(4)
 
         def spin(lo, hi, value, suffix="", tip=""):
-            sb = QSpinBox()
-            sb.setRange(lo, hi)
-            sb.setValue(value)
-            sb.setSuffix(suffix)
-            sb.setToolTip(tip)
+            sb = SpinBox(lo, hi, value, suffix, tip)
             sb.valueChanged.connect(lambda _v: self._settings_changed())
             return sb
         row = QHBoxLayout()
         row.setSpacing(6)
-        row.addWidget(label("CP at the start"))
-        self.cp_start = spin(0, 20, s.cp_start, tip="Both sides' CP for fighting when the plan starts")
-        row.addWidget(self.cp_start)
-        row.addWidget(label("gained per round"))
-        self.cp_gain = spin(0, 10, s.cp_gain)
-        row.addWidget(self.cp_gain)
-        row.addWidget(label("spent elsewhere per round"))
-        self.cp_other = spin(0, 10, s.cp_other, tip="On mobility, actions...: not on the fight")
-        row.addWidget(self.cp_other)
+        row.addWidget(label("CP to attack"))
+        self.cp_attack = spin(0, 20, s.cp_attack, tip="The attacker's CP for offensive stratagems (the 2nd swing adds 1)")
+        row.addWidget(self.cp_attack)
+        row.addWidget(label("CP to answer"))
+        self.cp_defend = spin(0, 20, s.cp_defend, tip="The defender's CP for defensive stratagems (the 2nd swing adds 1)")
+        row.addWidget(self.cp_defend)
+        row.addWidget(label("uses of a stratagem in a swing"))
+        self.uses = spin(1, 6, s.uses, tip="How many times each stratagem may be used in a swing (2: two turns' "
+                                           "worth); the 2nd swing adds one use over both")
+        row.addWidget(self.uses)
+        row.addWidget(label("2nd swing counts"))
+        self.second = spin(0, 100, round(100 * s.second), "%", "What a 2nd swing counts for, against the 1st")
+        row.addWidget(self.second)
         row.addStretch(1)
         col.addLayout(row)
-        col.addSpacing(4)
         row = QHBoxLayout()
         row.setSpacing(6)
         row.addWidget(label("Likelihood: charge"))
@@ -289,62 +409,19 @@ class ResultsWindow(QWidget):
         row.addWidget(self.p_cover_big)
         row.addStretch(1)
         col.addLayout(row)
-        col.addSpacing(6)
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        self.plan_btn = button("Make the plan", self.make_plan, "accent")
-        row.addWidget(self.plan_btn)
-        self.plan_status = label("", "muted", wrap=True)
-        row.addWidget(self.plan_status, 1)
-        col.addLayout(row)
-        self.plan_summary = label("", wrap=True)
-        col.addWidget(self.plan_summary)
-        col.addSpacing(4)
+        col.addWidget(label("The plan uses the tests that pass the filters of the Matrix tab and aren't hidden.",
+                            "muted"))
+        return box
 
-        self.plan_tabs = QTabWidget()
-        col.addWidget(self.plan_tabs, 1)
-        def table(columns, widths):
-            t = Table([c[:2] for c in columns], widths, rows=8, selectable=False)
-            for i, c in enumerate(columns):
-                if len(c) > 2:
-                    t.headerItem().setToolTip(i, c[2])
-            return t
-        self.plan_turns = table([("turn", "Turn"), ("unit", "Unit"), ("shoot", "Shoots"),
-                                 ("fight", "Charges / fights"), ("strat", "Stratagems")], [140, -230, -230, -230, -200])
-        self.plan_tabs.addTab(self.plan_turns, "By turn")
-        self.plan_units = table([
-            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
-            ("status", "Status", STATUS_TIP),
-            ("answer", "Round 1", "What your first turn does to it: share removed and chance to destroy it, mixed"),
-            ("r1", "Gone R1", "The chance it is destroyed by the end of round 1"),
-            ("r2", "Gone R2", "... by the end of round 2"),
-            ("ideal", "Best alone", "The most any one of your units does to it alone, stratagems bought"),
-            ("nobuy", "No CP", "What your first turn does to it with no stratagem"),
-            ("red", "Answers", "How many of your units deal with it alone (half of it, at least)"),
-            ("profile", "Profile")],
-            [-220, 44, 52, 128, 64, 66, 66, 76, 56, 64, -200])
-        self.plan_tabs.addTab(self.plan_units, "Their units")
-        self.plan_profiles = table([("profile", "Profile"), ("units", "Units"),
-                                    ("best", "Best alone", "The most any one of your units does to one of them"),
-                                    ("gone", "Gone", "The best chance one of them is destroyed by the end"),
-                                    ("status", "Statuses")], [-240, -320, 84, 60, -200])
-        self.plan_tabs.addTab(self.plan_profiles, "Profiles")
-        self.plan_mine = table([
-            ("unit", "Unit"), ("pts", "Pts"), ("value", "Value", "Its value in this plan (points, or this game's)"),
-            ("does", "In the plan", "The value your first turn loses without it"),
-            ("best", "Alone, at best", "The most value it removes alone, on its best target"),
-            ("regret", "Regret", "Alone at best, less what it does in the plan: sent to cover a gap"),
-            ("edge", "Edge", "On its main target: how much more it does than your next best unit")],
-            [-240, 46, 56, 90, 110, 70, 70])
-        self.plan_tabs.addTab(self.plan_mine, "Your units")
-        self._show_mu()
+    def _toggle_settings(self):
+        self.settings_box.setVisible(self.settings_btn.isChecked())
 
     def _show_mu(self):
         self.mu_lbl.setText(f"{round(100 * self.read_settings().mu)}% points")
 
     def read_settings(self) -> Settings:
-        return Settings(mu=1 - self.mu_slider.value() * self.MU_STEP / 100, cp_start=self.cp_start.value(),
-                        cp_gain=self.cp_gain.value(), cp_other=self.cp_other.value(),
+        return Settings(mu=1 - self.mu_slider.value() * self.MU_STEP / 100, cp_attack=self.cp_attack.value(),
+                        cp_defend=self.cp_defend.value(), uses=self.uses.value(), second=self.second.value() / 100,
                         charged=self.p_charge.value() / 100, cover=self.p_cover.value() / 100,
                         cover_big=self.p_cover_big.value() / 100)
 
@@ -354,38 +431,32 @@ class ResultsWindow(QWidget):
             self.plan_status.setText("The settings changed: make the plan again to use them.")
 
     def _visible_key(self) -> tuple:
-        return tuple(sorted(r.id for r in self.rs.visible()))
+        return tuple(sorted(r.id for rs in self.rs_by.values() for r in rs.visible()))
 
     def make_plan(self):
-        """Make the army plan on a thread of its own (it runs tests of its own: the second round, his turns)."""
+        """Make the army plan on a thread of its own (UWUr plays each swing's sequences)."""
         if self._planning or not self.inputs:
             if not self.inputs:
                 self.plan_status.setText("No army plan for these results: run the tests again.")
             return
-        vis = self.rs.visible()
-        mine = {a for a in (r.attacker for r in vis)}
-        his = {d for d in (r.defender for r in vis)}
-        if not mine or not his:
-            self.plan_status.setText("Nothing to plan: all tests are filtered out or hidden.")
+        vis = {sw: rs.visible() for sw, rs in self.rs_by.items()}
+        if not vis[YOURS]:
+            self.plan_status.setText("Nothing to plan: all your swing's tests are filtered out or hidden.")
             return
-        inp = replace(self.inputs, mine={u: p for u, p in self.inputs.mine.items() if u in mine},
-                      his={u: p for u, p in self.inputs.his.items() if u in his},
-                      reverse_atts=[a for a in self.inputs.reverse_atts if a.name in his],
-                      reverse_defs=[d for d in self.inputs.reverse_defs if d.name in mine])
-        allowed = ({(r.attacker, r.phase, r.att_key) for r in vis}, {(r.defender, r.phase, r.def_key) for r in vis})
+        mine = {r.attacker for r in vis[YOURS]} | {r.defender for r in vis[THEIRS]}
+        his = {r.defender for r in vis[YOURS]} | {r.attacker for r in vis[THEIRS]}
+        keep = lambda d, units: {u: v for u, v in d.items() if u in units}       # noqa: E731
+        inp = replace(self.inputs, mine=keep(self.inputs.mine, mine), his=keep(self.inputs.his, his),
+                      sides_mine=keep(self.inputs.sides_mine, mine), sides_his=keep(self.inputs.sides_his, his))
+        allowed = {sw: ({(r.attacker, r.phase, r.att_key) for r in v}, {(r.defender, r.phase, r.def_key) for r in v})
+                   for sw, v in vis.items()}
         settings = self.read_settings()
-        ctx, workers, records, cache = self.ctx, self.workers, self.all_records, self._plan_cache
+        ctx, records = self.ctx, self.all_records
         self._planning = True
         self._plan_for = self._visible_key()
         self.plan_btn.setEnabled(False)
         self.plan_status.setText("Planning…")
         task = Task(lambda: None)
-
-        def run_cases(cases):
-            if workers > 1:
-                return run_sweep(cases, inp.trials, workers, cancelled=lambda: self._closing)
-            with ctx.sim_lock:
-                return run_sweep(cases, inp.trials, 1, cancelled=lambda: self._closing, engine=ctx.sim_engine)
 
         def run_sequence(defender, attacks, trials, seed):
             with ctx.sim_lock:
@@ -397,9 +468,8 @@ class ResultsWindow(QWidget):
                 return ctx.sim_engine.profile(Side.from_dict(side))
 
         def work():         # another thread: the window only hears of it through the task's signals
-            planner = Planner(inp, records, settings, run_cases, run_sequence, profile,
-                              progress=task.step.emit, cancelled=lambda: self._closing, cache=cache, allowed=allowed)
-            return planner.run()
+            return Planner(inp, records, settings, run_sequence, profile, progress=task.step.emit,
+                           cancelled=lambda: self._closing, allowed=allowed).run()
         task.work = work
         task.step.connect(self._plan_progress)
         task.done.connect(self._planned)
@@ -422,64 +492,258 @@ class ResultsWindow(QWidget):
         self._show_plan()
         self._save_plan(plan)
 
+    # ---- the plan on show
     def _show_plan(self):
         plan = self.plan
         if not plan:
             return
-        rep = plan.report
-        cp = " + ".join(str(c) for c in rep["cp"])
-        their_cp = " + ".join(str(c) for c in rep["enemy_cp"])
-        gaps = [p["profile"] for p in rep["profiles"] if p["gap"]]
+        y, t = plan.report[YOURS], plan.report[THEIRS]
+        self._his = {u["unit"]: u for u in y["targets"]}            # his units, as your swing's targets
+        self._mine = {a["unit"]: a for a in y["attackers"]}         # yours, as its attackers
+        self._mine_hit = {u["unit"]: u for u in t["targets"]}       # yours, as his swing's targets
+        self._his_att = {a["unit"]: a for a in t["attackers"]}
         self.plan_summary.setText(
-            f"Value removed {rep['removed']:.0f} · value lost {rep['lost']:.0f} (two rounds) · your CP {cp} · "
-            f"his CP answering {their_cp}" + (f"\nProfiles left poorly dealt with: {'; '.join(gaps)}" if gaps else ""))
+            f"Your swings remove {y['removed']:.0f} of their value · his swings remove {t['removed']:.0f} of yours")
         pct = lambda v: f"{v:.0%}"                      # noqa: E731
-        t = self.plan_turns
-        t.clear_rows()
-        for turn in plan.turns:
-            name = f"Round {turn.round} · {'yours' if turn.side == 'ours' else 'theirs'}"
-            units = dict.fromkeys(u for u, _ in turn.choice)
-            for u in units:
-                shoot, fight = turn.choice.get((u, "shooting")), turn.choice.get((u, "fight"))
-                strats = [f"{x} ({o.phase})" for o in (shoot, fight) if o for x in o.strats]
-                t.add_row((name, u, shoot.target if shoot else "–", fight.target if fight else "–", ", ".join(strats)),
-                          color=None if turn.side == "ours" else C["muted"])
-            for (d, ph), rr in sorted(turn.response.items()):
-                t.add_row((f"Round {turn.round} · answer", d, "", "", f"{', '.join(rr)} ({ph})"), color=C["warn"])
+        lines = []
+        attention = sorted((u for u in y["targets"] if u["status"] in ATTENTION),
+                           key=lambda u: (ATTENTION.index(u["status"]), -u["value"]))
+        if attention:
+            items = [f'<a href="his:{escape(u["unit"])}" style="color:{C["warn"]}">{escape(u["unit"])}</a> '
+                     f'<span style="color:{C["muted"]}">{u["status"].lower()}</span>' for u in attention[:6]]
+            more = f" and {len(attention) - 6} more" if len(attention) > 6 else ""
+            lines.append("<b>Needs attention:</b> " + " · ".join(items) + more)
+        else:
+            lines.append(f'<span style="color:{C["good"]}">Every one of their units is dealt with.</span>')
+        risk = sorted((u for u in t["targets"] if u["p"] >= GOOD), key=lambda u: -u["value"])
+        if risk:
+            items = [f'<a href="mine:{escape(u["unit"])}" style="color:{C["accent"]}">{escape(u["unit"])}</a> '
+                     f'<span style="color:{C["muted"]}">destroyed {pct(u["p"])}</span>' for u in risk[:6]]
+            more = f" and {len(risk) - 6} more" if len(risk) > 6 else ""
+            lines.append("<b>Your units at risk in his swings:</b> " + " · ".join(items) + more)
+        gaps = [p for p in y["profiles"] if p["gap"]]
+        if gaps:
+            lines.append("<b>Your army struggles against:</b> " + " · ".join(
+                f'{escape(p["profile"])} <span style="color:{C["muted"]}">({escape(", ".join(p["units"]))})</span>'
+                for p in gaps[:4]))
+        self.attention.setText("<br>".join(lines))
+        self._fill_tables()
+        self.show_swing(self._swing)
+
+    def _fill_tables(self):
+        y = self.plan.report[YOURS]
+        pct = lambda v: f"{v:.0%}"                      # noqa: E731
         t = self.plan_units
         t.clear_rows()
-        bad = {"Unanswered", "Under-answered"}
-        for u in sorted(rep["units"], key=lambda u: -u["value"]):
-            gone = u["gone"] + [0.0] * (2 - len(u["gone"]))
-            t.add_row((u["unit"], u["points"], f"{u['value']:.0f}", u["status"], pct(u["answer"]), pct(gone[0]),
-                       pct(gone[1]), pct(u["ideal"]), pct(u["without_buys"]), u["redundancy"], u["profile"]),
-                      color=C["warn"] if u["status"] in bad else (C["muted"] if u["status"] == "Answered" else None))
-        t = self.plan_profiles
-        t.clear_rows()
-        for p in rep["profiles"]:
-            t.add_row((p["profile"], ", ".join(p["units"]), pct(p["best"]), pct(p["gone"]), ", ".join(p["statuses"])),
-                      color=C["warn"] if p["gap"] else None)
+        for u in sorted(y["targets"], key=lambda u: -u["value"]):
+            t.add_row((u["unit"], u["points"], f"{u['value']:.0f}", u["status"], pct(u["share"]), pct(u["p"]),
+                       pct(u["ideal"]), pct(u["without_buys"]), u["redundancy"], u["profile"]),
+                      key=f"his:{u['unit']}",
+                      color=C["warn"] if u["status"] in ATTENTION[:2] else (C["muted"] if u["status"] == "Answered" else None))
         t = self.plan_mine
         t.clear_rows()
-        for m in sorted(rep["mine"], key=lambda m: -m["contribution"]):
+        for m in sorted(y["attackers"], key=lambda m: -m["contribution"]):
+            hit = self._mine_hit.get(m["unit"])
             t.add_row((m["unit"], m["points"], f"{m['value']:.0f}", f"{m['contribution']:.0f}", f"{m['best']:.0f}",
-                       f"{m['regret']:.0f}", "" if m["edge"] is None else f"{m['edge']:+.0%}"))
+                       f"{m['regret']:.0f}", "" if m["edge"] is None else f"{m['edge']:+.0%}",
+                       f"−{pct(hit['share'])} · gone {pct(hit['p'])}" if hit else ""), key=f"mine:{m['unit']}",
+                      color=C["accent"] if hit and hit["p"] >= GOOD else None)
+        t = self.plan_profiles
+        t.clear_rows()
+        for p in y["profiles"]:
+            t.add_row((p["profile"], ", ".join(p["units"]), pct(p["best"]), pct(p["gone"]), ", ".join(p["statuses"])),
+                      key=f"his:{p['units'][0]}", color=C["warn"] if p["gap"] else None)
+
+    def show_swing(self, swing: str):
+        """A side's two swings on the map: who attacks what in each, and what they do to each unit."""
+        self._swing = swing
+        for key, b in self.swing_btns.items():
+            b.setChecked(key == swing)
+        if not self.plan:
+            self.swing_caption.setText("")
+            self.turn_map.set_turn([], [], [], True, "No plan yet.")
+            return
+        rep = self.plan.report[swing]
+        parts = rep["swings"]
+        yours = swing == YOURS
+        who, other = ("You spend", "he answers with") if yours else ("He spends", "you answer with")
+        captions = []
+        for k, part in enumerate(parts):
+            bought = [x for a in part["attacks"] for x in a["strats"]]
+            answered = [x for a in part["answers"] for x in a["strats"]]
+            captions.append(f"{'1st' if k == 0 else '2nd'}: {who.lower()} {part['cp']} CP"
+                            + (f" ({', '.join(bought)})" if bought else "") + f", {other} {part['enemy_cp']} CP"
+                            + (f" ({', '.join(answered)})" if answered else ""))
+        caption = " · ".join(captions) + f" · the 2nd at what the 1st left, counting for {self.plan.settings.second:.0%}"
+        if not yours and self.inputs and self.inputs.theirs_default:
+            caption += " · his swings aren't set: his units with nothing selected, those better in melee charging"
+        self.swing_caption.setText(caption)
+        acting = {a["attacker"] for part in parts for a in part["attacks"]}
+        answers: dict[str, list[str]] = {}
+        for k, part in enumerate(parts):
+            for x in part["answers"]:
+                answers.setdefault(x["target"], []).append(
+                    f"{', '.join(x['strats'])} ({x['phase']}{', 2nd' if k else ''}"
+                    f"{', vs ' + x['against'] if x.get('against') else ''})")
+        hit_color = QColor(C["good"] if yours else C["accent"])
+        shades = [hit_color.name(), hit_color.darker(175).name()]          # 1st swing, 2nd: darker
+        combined = {u["unit"]: u for u in rep["targets"]}
+
+        def node(u: str, side: str, value: float, status: str | None) -> Node:
+            target = (side == "his") == yours                   # the side being hit
+            sub = f"value {value:.0f}"
+            left, losses, gone, badges, faint = None, [], 0.0, [], False
+            tip = [u, sub]
+            if target and any(u in part["results"] for part in parts):
+                remaining = 1.0
+                for k, part in enumerate(parts):
+                    r = part["results"].get(u)
+                    if r:
+                        losses.append((remaining * r["share"], shades[k]))
+                        tip.append(f"{'1st' if k == 0 else '2nd'} swing: removes {r['share']:.0%}"
+                                   + (" of what was left" if k else "") + f", destroys it {r['p']:.0%}")
+                        remaining *= 1 - r["share"]
+                left, gone = remaining, combined[u]["p"] if u in combined else 0.0
+                badges = answers.get(u, [])
+            elif not target and u not in acting:
+                sub += " · does nothing"
+                faint = True
+            mark = C["warn"] if side == "his" and status in ATTENTION[:4] else None
+            tip += ([status] if status else []) + ["click for the details"]
+            return Node(f"{side}:{u}", u, sub, left, losses, gone, badges, faint, mark, tip)
+        left = [node(m["unit"], "mine", m["value"], None) for m in sorted(self.plan.report[YOURS]["attackers"],
+                                                                          key=lambda m: -m["value"])]
+        right = [node(u["unit"], "his", u["value"], u["status"]) for u in sorted(self.plan.report[YOURS]["targets"],
+                                                                                 key=lambda u: -u["value"])]
+        links = []
+        for k, part in enumerate(parts):
+            for a in part["attacks"]:
+                src, dst = (f"mine:{a['attacker']}", f"his:{a['target']}") if yours else \
+                    (f"his:{a['attacker']}", f"mine:{a['target']}")
+                strats = ", ".join(a["strats"])
+                links.append(Link(src, dst, a["phase"], a["alone"], strats,
+                                  [f"{a['attacker']}  →  {a['target']}", f"{'1st' if k == 0 else '2nd'} swing",
+                                   f"{PHASE_LABEL[a['phase']]}: {a['test']}", f"alone: {a['alone']:.0%}"]
+                                  + ([f"stratagems: {strats}"] if strats else []), second=k == 1))
+        self.turn_map.set_turn(left, right, links, yours)
+
+    def _details_help(self):
+        self.details.setHtml(
+            "<h3>Reading the plan</h3>"
+            "<p>Your units on the left, theirs on the right. In your swings the arrows go from yours to theirs, in "
+            f'his swings the other way: <span style="color:{SLOTS[0]}">blue</span> to shoot, '
+            f'<span style="color:{SLOTS[1]}">orange</span> to charge, solid in the 1st swing, dashed in the 2nd, '
+            "wider for what it does alone. Stratagems bought are written on them.</p>"
+            "<p>Each unit hit has a bar: what is expected to be left of it (light), what the 2nd swing removes "
+            "(darker) and what the 1st removes "
+            f'(<span style="color:{C["good"]}">green</span> on theirs, <span style="color:{C["accent"]}">red</span> '
+            "on yours), with its chance to be destroyed, and the stratagems its side answered with.</p>"
+            "<p>An orange edge marks a unit of theirs that needs attention. Click a unit for why.</p>"
+            f'<p class="meta">{escape(PLAN_HELP)}</p>')
+
+    def show_unit(self, key: str | None, swings: bool = False):
+        """A unit's details, next to the map: the conclusion about it, and what it rests on."""
+        if not key or not self.plan:
+            return
+        if swings:
+            self.plan_tabs.setCurrentIndex(0)
+        self.turn_map.select(key)
+        side, _, name = key.partition(":")
+        rep = self.plan.report
+        pct = lambda v: f"{v:.0%}"                      # noqa: E731
+        h = [f"<h3>{escape(name)}</h3>"]
+
+        def attacks_on(sw: str, u: str) -> list[str]:
+            lines = [line for k, part in enumerate(rep[sw]["swings"]) if (line := swing_on(part, k, u))]
+            hit = next((x for x in rep[sw]["targets"] if x["unit"] == u), None)
+            if hit and lines:
+                lines.append(f'<p>Both swings: remove {pct(hit["share"])}, destroy it {pct(hit["p"])}.</p>')
+            return lines or ["<p>Nothing is sent at it.</p>"]
+
+        def swing_on(r: dict, k: int, u: str) -> str:
+            atts = [a for a in r["attacks"] if a["target"] == u]
+            if not atts:
+                return ""
+            parts = [f'{escape(a["attacker"])} <span class="meta">({"shoots" if a["phase"] == "shooting" else "charges"}'
+                     f', alone {pct(a["alone"])}{", " + escape(", ".join(a["strats"])) if a["strats"] else ""})</span>'
+                     for a in atts]
+            line = f"<p><b>{'1st' if k == 0 else '2nd'}:</b> " + "; ".join(parts)
+            answers = [f"{', '.join(x['strats'])} ({x['phase']}"
+                       + (f", against {x['against']} only)" if x.get("against") else ")")
+                       for x in r["answers"] if x["target"] == u]
+            if answers:
+                line += f'<br><span style="color:{C["warn"]}">answered with {escape("; ".join(answers))}</span>'
+            res = r["results"].get(u)
+            if res:
+                line += (f'<br>→ removes {pct(res["share"])}, destroyed {pct(res["p"])}'
+                         + (" (of what the 1st left, if still there)" if k else ""))
+            return line + "</p>"
+
+        def own_attacks(sw: str, u: str) -> list[str]:
+            out = []
+            for k, part in enumerate(rep[sw]["swings"]):
+                atts = [a for a in part["attacks"] if a["attacker"] == u]
+                if atts:
+                    out.append(f"<p><b>{'1st' if k == 0 else '2nd'}:</b> " + "; ".join(
+                        f'{"shoots" if a["phase"] == "shooting" else "charges"} {escape(a["target"])} '
+                        f'<span class="meta">(alone {pct(a["alone"])}; {escape(a["test"])})</span>' for a in atts)
+                        + "</p>")
+            return out
+
+        if side == "his":
+            u = self._his.get(name)
+            if not u:
+                return
+            color = C["warn"] if u["status"] in ATTENTION else C["good"]
+            h.append(f'<p><b style="color:{color}">{u["status"]}</b> — {escape(status_reason(u))}</p>')
+            h.append(f'<p class="meta">{u["points"]} pts · value {u["value"]:.0f} · {escape(u["profile"])}</p>')
+            h.append("<h4>Your swings at it</h4>")
+            h += attacks_on(YOURS, name)
+            h.append("<h4>Why</h4><ul>")
+            h.append(f"<li>Best alone: {escape(u['best_by'] or '–')} ({pct(u['ideal'])}, stratagems bought)</li>")
+            h.append(f"<li>Your 1st swing without stratagems: {pct(u['without_buys'])}</li>")
+            ans = u.get("answerers") or []
+            h.append(f"<li>Your units dealing with it alone: {escape(', '.join(ans)) if ans else 'none'}</li></ul>")
+            theirs = own_attacks(THEIRS, name)
+            h.append("<h4>In his swings</h4>")
+            h += theirs or ["<p>Nothing worth its while.</p>"]
+            a = self._his_att.get(name)
+            if a and not a.get("charges", True):
+                h.append('<p class="meta">It doesn\'t charge: it shoots harder than it fights.</p>')
+        else:
+            m = self._mine.get(name)
+            if not m:
+                return
+            h.append(f'<p class="meta">{m["points"]} pts · value {m["value"]:.0f}</p>')
+            h.append("<h4>In your swings</h4>")
+            h += own_attacks(YOURS, name) or ["<p>Nothing to do: no target worth its while.</p>"]
+            h.append("<h4>Why</h4><ul>")
+            h.append(f"<li>What your swings lose without it: {m['contribution']:.0f}</li>")
+            if m.get("best_target"):
+                h.append(f"<li>Alone, at best: {m['best']:.0f} on {escape(m['best_target'])}"
+                         + (f" (regret {m['regret']:.0f}: sent where it is needed more)" if m["regret"] > 0.5 else "")
+                         + "</li>")
+            if m["edge"] is not None:
+                h.append(f"<li>On its main target, against your next best unit: {m['edge']:+.0%}</li>")
+            h.append("</ul><h4>His swings at it</h4>")
+            h += attacks_on(THEIRS, name)
+        self.details.setHtml("".join(h))
 
     def _save_plan(self, plan):
         """Keep the plan of this pair of lists up to date in the shared store (and on disk): each unit's 1st and
-        2nd target are its first turn's, the most valuable first."""
-        t1 = next((t for t in plan.turns if t.side == "ours"), None)
+        2nd target are its targets in your swing, the most valuable first."""
+        sw = plan.swings[YOURS][0]
         entries, targeted = [], set()
         att_pts, def_pts = self.inputs.mine, self.inputs.his
         for u in plan.values_mine:
-            opts = [o for (a, _), o in (t1.choice.items() if t1 else []) if a == u and o]
-            ranked = sorted(opts, key=lambda o: -t1.targets[o.target].value * score(
-                plan.settings.lam, *t1.targets[o.target].outcome([o.dist(())])))
+            opts = [o for (a, _), o in sw.choice.items() if a == u and o]
+            ranked = sorted(opts, key=lambda o: -sw.targets[o.target].value * score(
+                plan.settings.lam, *sw.targets[o.target].outcome([o.dist(())])))
             names = list(dict.fromkeys(o.target for o in ranked))[:2]
             targeted |= set(names)
 
             def target(d):
-                share, _ = t1.targets[d].outcome([o.dist(()) for o in opts if o.target == d])
+                share, _ = sw.targets[d].outcome([o.dist(()) for o in opts if o.target == d])
                 return PlanTarget(d, units_of(d), round(share, 4),
                                   round(share * def_pts.get(d, 0) * 100 / max(1, att_pts.get(u, 0)), 2))
             entries.append(PlanEntry(u, units_of(u), *[target(d) for d in names], *[None] * (2 - len(names))))
@@ -524,10 +788,6 @@ class ResultsWindow(QWidget):
                                   f"{self.def_mode.currentText().lower()}")
         self.heat.set_data(atts, defs, values, tips, fmt=m.fmt, caption=m.label)
         self._refresh_detail()
-
-    @staticmethod
-    def _scenario_text(r: TestRecord) -> str:
-        return f"{r.phase} · {r.att_test} (vs {r.def_test})"
 
     @staticmethod
     def _source(agg: Agg) -> str:
@@ -582,187 +842,23 @@ class ResultsWindow(QWidget):
                "click to hide"]
         return BarItem(key if key is not None else r, text, v, lo, hi, PHASE_COLOR.get(r.phase, MIXED), sub, tip)
 
-    def _agg_bar(self, agg: Agg, m, text: str, sub: str, key) -> BarItem:
-        """Bar for an aggregated value; the spread is only shown when the value is one exact test."""
-        bi = self._bar(agg.record, m, text, sub, key=key)
-        if not agg.exact:
-            bi.value, bi.lo, bi.hi = agg.value, None, None
-            bi.tip[1] = f"{agg.record.phase} · {agg.record.att_test} · over {len(agg.records)} defender test(s)"
-            bi.tip[2] = f"{m.label}: {m.fmt(agg.value)} (average)"
-            bi.tip[3:5] = ["tests: " + ", ".join(sorted({r.def_test for r in agg.records}))]
-        return bi
-
-    def _total_bar(self, agg: Agg, m, text: str, a: str, d: str) -> BarItem:
-        """Bar for a pair's Shooting + Fight total, stacked by phase."""
-        whole = sum(p.value for p in agg.parts.values()) or 1.0
-        prefix = {"best": "best: ", "worst": "worst: "}.get(self.am, "")
-        sub = prefix + " + ".join(f"{ph} {m.fmt(p.value)}" for ph, p in agg.parts.items())
-        capped = m.cap is not None and agg.value < whole - 1e-9
-        tip = [f"{a}  →  {d}", f"{m.label}: {m.fmt(agg.value)} (Shooting + Fight"
-                               + (", capped at the whole unit)" if capped else ")")]
-        tip += [f"{ph}: {m.fmt(p.value)} · {self._source(p)}" for ph, p in agg.parts.items()]
-        if all(p.record for p in agg.parts.values()):
-            key = ("tests", a, d, tuple((ph, p.record.att_test) for ph, p in agg.parts.items()))
-            tip.append("click to hide these tests: the next best take their place")
-        else:
-            key = ("pair", a, d)
-            tip.append("click to hide this pairing")
-        return BarItem(key, text, agg.value, color=MIXED, sublabel=sub, tip=tip,
-                       segments=[(p.value / whole, PHASE_COLOR[ph]) for ph, p in agg.parts.items()])
-
-    # ------------------------------------------------------------------ ranking tabs
-    TESTS_SHOWN = {"Best": "best", "Worst": "worst", "All": None, "Average": "mean"}     # None: every test
-
-    def _build_rank_tab(self, mode: str):
-        tab, col = _tab()
-        self.nb.addTab(tab, "Best attackers into…" if mode == "into" else "Best targets for…")
-        bar = QHBoxLayout()
-        bar.setSpacing(6)
-        bar.addWidget(label("Defender" if mode == "into" else "Attacker"))
-        pivot = Combo()
-        pivot.setMinimumContentsLength(40)
-        pivot.activated.connect(lambda _i: self.refresh())
-        bar.addWidget(pivot)
-        # the tests shown for each unit: its best, its worst, their average (the "Attacker tests" choice of
-        # the top bar, which this sets and follows), or every one of them
-        bar.addSpacing(12)
-        bar.addWidget(label("Tests"))
-        shown = Combo()
-        shown.addItems(list(self.TESTS_SHOWN))
-        shown.setCurrentText(self._tests_shown())
-        shown.activated.connect(lambda _i, shown=shown: self.show_tests(shown.currentText()))
-        bar.addWidget(shown)
-        bar.addStretch(1)
-        col.addLayout(bar)
-        col.addSpacing(4)
-        col.addWidget(label("Best first, from the left. Click a stem to hide it: the unit's next best test "
-                            "takes its place. Totals are stacked Shooting + Fight. Whiskers: 90% of games "
-                            "(one test only).", "muted"))
-        col.addSpacing(2)
-        chart = StemChart(on_click=lambda key, m=mode: self._rank_hide(m, key))
-        col.addWidget(chart, 1)
-        setattr(self, f"rank_{mode}", (pivot, shown, chart))
-
-    def _tests_shown(self) -> str:
-        """The "Attacker tests" choice of the top bar, as the ranking tabs name it."""
-        return _inv(self.TESTS_SHOWN)[self.am]
-
-    def show_tests(self, choice: str):
-        """A ranking tab's choice of tests. Best, Worst and Average are the top bar's "Attacker tests": set
-        there, for every view; All only spreads this tab's units into their tests."""
-        mode = self.TESTS_SHOWN[choice]
-        if mode:
-            self.att_mode.setCurrentText(ATT_MODES[mode])
-        self.refresh()
-
-    def _refresh_rank(self, mode: str):
-        pivot_box, shown, chart = getattr(self, f"rank_{mode}")
-        every = self.TESTS_SHOWN.get(shown.currentText(), "best") is None
-        if not every:
-            shown.setCurrentText(self._tests_shown())      # follows the top bar
-        m = METRICS[self.metric_key]
-        vis = self.rs.visible()
-        pivots = list(dict.fromkeys((r.defender if mode == "into" else r.attacker) for r in vis))
-        pivot = pivot_box.currentText()
-        pivot_box.clear()
-        pivot_box.addItems(pivots)
-        if pivot not in pivots:
-            pivot = pivots[0] if pivots else ""
-        pivot_box.setCurrentText(pivot)
-        groups = self.rs.by_pair(vis)
-        items: list[BarItem] = []
-        others = list(dict.fromkeys((r.attacker if mode == "into" else r.defender) for r in vis))
-        for o in others:
-            a, d = (o, pivot) if mode == "into" else (pivot, o)
-            recs = groups.get((a, d))
-            if not recs:
-                continue
-            if every:
-                for ph, test, agg in self.rs.scenarios(a, d, m.key, self.dm, recs, self.phase):
-                    items.append(self._agg_bar(agg, m, o, f"{ph} · {test}", ("records", tuple(agg.records))))
-            else:
-                agg = self.rs.pair(a, d, m.key, self.am, self.dm, recs, self.phase)
-                if not agg:
-                    continue
-                if agg.parts:
-                    bi = self._total_bar(agg, m, o, a, d)
-                elif agg.record:
-                    rep = agg.record
-                    prefix = {"best": "best: ", "worst": "worst: "}.get(self.am, "")
-                    bi = self._agg_bar(agg, m, o, f"{prefix}{rep.phase} · {rep.att_test}",
-                                       ("best", a, d, rep.phase, rep.att_test))
-                else:
-                    bi = BarItem(("pair", a, d), o, agg.value, color=MIXED, sublabel="average of tests",
-                                 tip=[f"{a}  →  {d}", f"{m.label}: {m.fmt(agg.value)} (average)", "click to hide"])
-                items.append(bi)
-        items.sort(key=lambda it: -it.value)
-        chart.set_data(items, fmt=m.fmt, legend=LEGEND + ([("average", MIXED)] if self.am == "mean" else []),
-                       empty_text="Nothing to show: all tests are filtered out or hidden.")
-
-    def _rank_hide(self, mode: str, key):
-        vis = self.rs.visible()
-        if isinstance(key, TestRecord):
-            self.hide_records([key])
-        elif key[0] == "records":
-            self.hide_records(list(key[1]))
-        elif key[0] == "best":                  # hide that test of the pair (all defender tests)
-            _, a, d, ph, test = key
-            self.hide_records([r for r in vis if r.attacker == a and r.defender == d and r.phase == ph
-                               and r.att_test == test])
-        elif key[0] == "tests":                 # a total: hide the test behind each phase
-            _, a, d, tests = key
-            self.hide_records([r for r in vis if r.attacker == a and r.defender == d and (r.phase, r.att_test) in tests])
-        elif key[0] == "pair":
-            _, a, d = key
-            self.hide_records([r for r in vis if r.attacker == a and r.defender == d])
-
-    # ------------------------------------------------------------------ table tab
-    COLS = [("on", "✓", 26), ("attacker", "Attacker", -170), ("defender", "Defender", -150), ("phase", "Phase", 64),
-            ("att_test", "Attacker test", -130), ("def_test", "Defender test", -110), ("dmg_mean", "Dmg", 50),
-            ("slain_mean", "Slain", 50), ("frac_wounds", "Wounds %", 64), ("p_wipe", "Destroyed", 70),
-            ("pts_removed", "Pts", 50), ("pts_per_100", "Pts/100", 60)]
-
-    def _build_table_tab(self):
-        tab, col = _tab()
-        self.nb.addTab(tab, "All tests")
-        col.addWidget(label("Every test that passes the filters. Click ✓ to hide / show a row, click a header to sort.",
-                            "muted"))
-        col.addSpacing(4)
-        self.table = Table([(k, t) for k, t, _ in self.COLS], [w for _, _, w in self.COLS], rows=12, selectable=False)
-        self.table.sort_by_heading(lambda column: self.sort(self.COLS[column][0]))
-        self.table.itemClicked.connect(self._table_click)
-        col.addWidget(self.table, 1)
-        self._sort_key, self._sort_desc = "dmg_mean", True
-
-    def sort(self, key: str):
-        """Sort the table by a column: a second time, the other way round."""
-        if key == "on":
-            return
-        self._sort_desc = not self._sort_desc if key == self._sort_key else key not in (
-            "attacker", "defender", "phase", "att_test", "def_test")
-        self._sort_key = key
-        self._refresh_table()
-
-    def _refresh_table(self):
-        t = self.table
-        t.clear_rows()
-        rows = [r for r in self.rs.records if self.rs.passes_filters(r)]
-        rows.sort(key=lambda r: getattr(r, self._sort_key), reverse=self._sort_desc)
-        for r in rows:
-            hidden = r.id in self.rs.hidden
-            t.add_row(("" if hidden else "✓", r.attacker, r.defender, r.phase, r.att_test, r.def_test,
-                       f"{r.dmg_mean:.1f}", f"{r.slain_mean:.1f}", f"{r.frac_wounds:.0%}", f"{r.p_wipe:.0%}",
-                       f"{r.pts_removed:.0f}", f"{r.pts_per_100:.1f}"), key=r.id, color=C["dim"] if hidden else None)
-
-    def _table_click(self, item, column: int):
-        if column == 0:
-            self.toggle_hidden(item.data(0, Qt.UserRole))
-
-    def toggle_hidden(self, record_id: int):
-        self.rs.hidden.symmetric_difference_update({record_id})
-        self.refresh()
-
     # ------------------------------------------------------------------ refresh
+    def matrix_swing(self, swing: str):
+        """The matrix (and its filters) on one swing's tests: yours, or his."""
+        self.swing_box.setCurrentText(SWINGS[swing])
+        self.rs = self.rs_by[swing]
+        self.pair_selected = None
+        self._fill_filters()
+        self.refresh()
+
+    def _tab_changed(self):
+        """The army plan's tab is about the conclusions: the exploration's settings and filters only show on the
+        other tabs."""
+        exploring = self.nb.currentIndex() != PLAN
+        self.explore_bar.setVisible(exploring)
+        self.filter_panel.setVisible(exploring)
+        self.refresh()
+
     def refresh(self):
         if not self._ready:
             return
@@ -777,9 +873,3 @@ class ResultsWindow(QWidget):
                                      "only those left.")
         if tab == MATRIX:
             self._refresh_matrix()
-        elif tab == INTO:
-            self._refresh_rank("into")
-        elif tab == FROM:
-            self._refresh_rank("from")
-        elif tab == TABLE:
-            self._refresh_table()

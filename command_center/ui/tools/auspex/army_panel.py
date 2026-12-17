@@ -10,7 +10,7 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QGroupBox, QHBoxLayout, QVBoxLayout
 
-from command_center.analysis.plan import hunter_hint, type_picked
+from command_center.analysis.plan import alternatives_hint, hunter_hint, type_picked
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
@@ -429,12 +429,16 @@ class ArmyPanel(Panel):
         """(weapon choice, profile) per row of the table: the profiles to choose from."""
         return [(w, p) for w in self._phase_weapons() for p in w.choices()]
 
-    def _profile(self, weapon: str, profile: str):
+    def _profile(self, choice, profile: str):
+        """The profile a row shows: of that name, and ranged or melee as the weapon (uwur WeaponChoice) is (a
+        Guardian Spear has a ranged and a melee profile, both named "Guardian Spear")."""
         built = self.built()
         for m in built.unit.models if built else []:
             for w in m.weapons:
-                if w.name == weapon:
-                    return next((p for p in w.profiles if p.name == profile), None)
+                if w.name == choice.name:
+                    found = next((p for p in w.profiles if p.name == profile and p.is_melee == choice.melee), None)
+                    if found:
+                        return found
         return None
 
     def _show_weapons(self):
@@ -443,14 +447,14 @@ class ArmyPanel(Panel):
         engaged = self.engaged() and self.win.phase == "shooting"
         for i, (w, prof) in enumerate(self._rows()):
             on = self.checked.get((w.name, prof), False)
-            p = self._profile(w.name, prof)
+            p = self._profile(w, prof)
             if p is None:
                 continue
             rng = "Melee" if p.range is None else f'{p.range}"'
             item = t.add_row(("✓" if on else "", w.count, prof, rng, str(p.A), f"{p.skill}+" if p.skill else "N/A", p.S,
                               str(p.AP), str(p.D), ", ".join(ability_label(a) for a in p.abilities)),
                              key=i, color=None if on else C["dim"])
-            tips = [hunter_hint(w)] if w.hunter else []
+            tips = [t for t in (hunter_hint(w), alternatives_hint(w)) if t]
             if engaged and not w.close_quarters:
                 tips.append("Engaged: only MONSTER and VEHICLE models shoot it (-1 to hit)")
             if tips:
@@ -473,6 +477,13 @@ class ArmyPanel(Panel):
             return
         w, prof = rows[row]
         on = not self.checked.get((w.name, prof), False)
+        alts = [x for x in self.choices if x.name in (getattr(w, "alternatives", None) or [])]
+        if not on and any(self.checked.get((x.name, p)) for x in alts for p in x.profiles):
+            on = True                           # one of several alternatives ticked: it alone fights
+        if on:
+            for x in alts:                      # a model fights with one melee weapon: the others off
+                for p in x.profiles:
+                    self.checked[(x.name, p)] = False
         if on:                                  # its type for every model (24.07)
             turn_on, turn_off = type_picked(self.choices, w)
             for x in self.choices:
