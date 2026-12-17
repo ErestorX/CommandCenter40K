@@ -1,11 +1,11 @@
 """The meta analysis (command_center.meta), without Qt: reading a pasted list, the success metric, the
-archetypes and the store."""
+archetypes, the store and the results imported (Grimstat's corpus, MiniHeadQuarters: without the network)."""
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
-from command_center.meta import archetypes, metric
+from command_center.meta import archetypes, grimstat, metric, mhq, sources
 from command_center.meta.lists import Catalogue, EventList, MetaStore
 from command_center.meta.reader import read_list
 
@@ -199,6 +199,154 @@ class StoreTest(unittest.TestCase):
         again.remove("orks", 0)
         self.assertEqual(MetaStore(folder).lists("orks"), [])
         self.assertEqual(MetaStore(folder).lists("necrons"), [])             # nothing saved: none
+
+
+CORPUS = """trajan and the boiiiis!! (2,000 points)
+
+Space Marines
+Ultramarines
+Gladius Task Force and Stormlance Task Force (3 Detachment Points)
+Take and Hold
+Strike Force (2,000 points)
+
+Char1: 1x Captain (80 pts): Warlord
+└ Leads: Intercessor Squad ×10
+Librarian + Hellblaster Squad (300 points)
+• 1x Force weapon
+Scout Squad ×5 (70 points)
+"""
+
+
+class ReaderCorpusTest(unittest.TestCase):
+    def test_the_corpus_s_formats(self):
+        r = read_list(CORPUS, CAT)
+        self.assertEqual(r.points, 2000)                                      # "2,000 points"
+        self.assertEqual(r.detachments, ["Gladius Task Force", "Stormlance Task Force"])   # both on one line
+        self.assertEqual(r.disposition, "Take and Hold")
+        self.assertEqual(r.units, {"Captain": 1, "Librarian": 1, "Hellblaster Squad": 1, "Scout Squad": 1})
+        self.assertEqual(r.unknown, [])
+
+
+def standing(faction, record, dets=(), disp="Take and Hold", text="", title=""):
+    w, lo, d = record
+    out = {"faction": faction, "detachments": list(dets), "disposition": disp, "wins": w, "losses": lo, "draws": d}
+    if text:
+        out.update(text=text, title=title)
+    return out
+
+
+RESULTS = {"events": [{"slug": "a1", "name": "Big RTT", "date": "2026-11-01", "url": "https://listhammer.info/events/a1",
+                       "rounds": 3, "players": 4,
+                       "standings": [standing("Space Marines (Astartes)", (3, 0, 0), ["Gladius Task Force"]),
+                                     standing("Orks", (2, 1, 0)),
+                                     standing("Space Marines (Astartes)", (1, 2, 0)),
+                                     standing("Genestealer Cult", (0, 3, 0), ["Final Day"])]}]}
+LISTS = {"lists": [{"faction": "Space Marines (Astartes)", "detachments": ["Gladius Task Force"],
+                    "forceDisposition": "Take and Hold", "record": {"wins": 3, "losses": 0, "draws": 0},
+                    "listName": "trajan", "listText": CORPUS,
+                    "source": {"title": "Big RTT", "published": "2026-11-01",
+                               "url": "https://listhammer.info/events/a1"}}]}
+
+
+class SourcesTest(unittest.TestCase):
+    def test_factions_by_name(self):
+        self.assertTrue(sources.matches("Genestealer Cult", "", "Genestealer Cults"))
+        self.assertTrue(sources.matches("Space Marines (Astartes)", "", "Space Marines"))
+        self.assertTrue(sources.matches("Imperium - Adeptus Astartes - Ultramarines", "", "Space Marines"))
+        self.assertFalse(sources.matches("Imperium - Adeptus Astartes - Blood Angels", "", "Space Marines"))
+        self.assertTrue(sources.matches("Imperium - Adeptus Astartes - Blood Angels", "", "Blood Angels"))
+        self.assertTrue(sources.matches("T'au Empire", "", "T’au Empire"))
+        self.assertTrue(sources.matches("Space Marines (Astartes)", CORPUS, "Ultramarines"))    # the list names it
+        self.assertFalse(sources.matches("Space Marines (Astartes)", "", "Ultramarines"))
+        self.assertFalse(sources.matches("Chaos Space Marines", "", "Space Marines"))
+
+    def test_a_list_takes_its_player_s_result(self):
+        events = grimstat.merge(RESULTS, LISTS)
+        self.assertEqual(len(events), 1)
+        first = events[0]["standings"][0]
+        self.assertEqual((first["title"], first["wins"]), ("trajan", 3))
+        self.assertEqual(len(events[0]["standings"]), 4)                     # not added beside it
+
+    def test_a_standing_for_each_view_it_is_of(self):
+        (event,) = grimstat.merge(RESULTS, LISTS)
+        listed, _orks, plain, cult = event["standings"]
+        cats = {"space_marines/_space_marines": CAT, "genestealer_cults": Catalogue("Genestealer Cults")}
+        self.assertEqual(sources.views_of(listed, cats), ["space_marines/_space_marines"])
+        self.assertEqual(sources.views_of(cult, cats), ["genestealer_cults"])
+        e = sources.entry(listed, CAT)
+        self.assertEqual((e.detachments, e.disposition, e.points, e.units["Librarian"]),
+                         (["Gladius Task Force"], "Take and Hold", 2000, 1))
+        self.assertEqual(sources.entry(plain, CAT).units, {})                 # a result without its list
+
+
+class WeightTest(unittest.TestCase):
+    def test_the_results_that_say_stand_for_all_of_their_record(self):
+        lists = ([entry("Gladius Task Force", {}, 3, 0)] * 2 + [entry("", {}, 3, 0)] * 2       # 3-0: half say
+                 + [entry("Stormlance Task Force", {}, 0, 3)] + [entry("", {}, 0, 3)] * 5)    # 0-3: one in six
+        for e in lists:
+            e.detachments = [d for d in e.detachments if d]
+        known, weight = metric.saying(lists, lambda e: e.detachments)
+        self.assertEqual(len(known), 3)
+        self.assertAlmostEqual(metric.win_rate(known, weight), metric.win_rate(lists))   # 4 of 10 at 3-0
+        gladius, storm = sorted(metric.detachments(lists), key=lambda s: s.name)
+        self.assertAlmostEqual(gladius.popularity, 0.4)
+        self.assertAlmostEqual(storm.popularity, 0.6)
+
+
+def mhq_index(*slugs):
+    return "".join(f'<a href="https://miniheadquarters.com/tournaments/individual/details/{s}" class="x">'
+                   for s in slugs)
+
+
+def mhq_results(*players):
+    out = "<title>Big Open | MiniHeadQuarters</title>"
+    out += "".join(f'<a href="/tournaments/individual/results/big-open-2026-11-07/round/{n}">' for n in (1, 2))
+    for i, (name, faction, rounds) in enumerate(players, 1):
+        out += (f'<article class="r"><div class="flex h-14 w-14 text-2xl font-bold text-orange-400">{i}</div>'
+                f'<h2 class="text-2xl font-bold tracking-tight text-white">{name}</h2>'
+                f'<p class="mt-1 text-sm text-slate-300">{faction}</p><p class="mt-3">'
+                + "".join(f'<span class="font-semibold text-green-400">{r}</span><span class="mx-1">/</span>'
+                          for r in rounds) + "</p></article>")
+    return out
+
+
+def mhq_lists(*lists):
+    return "".join(f'<article class="a"><button><span class="text-base font-semibold text-white sm:text-lg">{head}'
+                   f'</span></button><div class="whitespace-pre-line text-sm leading-7 text-slate-300">'
+                   f'{text.replace(chr(10), "<br>")}</div></article>' for head, text in lists)
+
+
+COMPACT = """+++++++++++++++++++++++++++++++++++++++++++++++
++ FACTION KEYWORD: Imperium - Adeptus Astartes
++ DETACHMENT: Gladius Task Force
++ TOTAL ARMY POINTS: 2000pts
++++++++++++++++++++++++++++++++++++++++++++++++
+
+Char1: 1x Captain (80 pts): Warlord
+10x Intercessor Squad (160 pts)
+• 9x Intercessor
+5x Intercessor Squad (80 pts)
+"""
+
+
+class MiniHeadQuartersTest(unittest.TestCase):
+    def test_compact_exports_count_models(self):
+        r = read_list(COMPACT, CAT)
+        self.assertEqual(r.units, {"Captain": 1, "Intercessor Squad": 2})     # 10x: models, not copies
+        self.assertEqual((r.detachments, r.points), (["Gladius Task Force"], 2000))
+
+    def test_an_event_its_results_and_lists(self):
+        pages = {"results/big-open-2026-11-07": mhq_results(("Hugo", "Imperium - Adeptus Astartes", "WWD"),
+                                                            ("Kaan", "Tyranids - Genestealers Cult", "LLW")),
+                 "army-lists/big-open-2026-11-07": mhq_lists(("hugo - Imperium - Adeptus Astartes", COMPACT))}
+        with mock.patch.object(mhq, "_page", lambda url: next((v for k, v in pages.items() if url.endswith(k)), "")):
+            event = mhq.read_event("big-open-2026-11-07")
+        self.assertEqual((event["name"], event["date"], event["rounds"], event["players"]),
+                         ("Big Open", "2026-11-07", 2, 2))
+        hugo, kaan = event["standings"]
+        self.assertEqual((hugo["wins"], hugo["losses"], hugo["draws"], hugo["text"]), (2, 0, 1, COMPACT.strip()))
+        self.assertNotIn("text", kaan)                                        # no list: still a result
+        self.assertTrue(sources.matches(kaan["faction"], "", "Genestealer Cults"))
 
 
 if __name__ == "__main__":

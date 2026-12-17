@@ -1,13 +1,15 @@
 """Small reusable widgets: the ones every window is built from, with their style (command_center.ui.theme)."""
 from __future__ import annotations
 
+from datetime import date, timedelta
 from typing import Callable
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
-from PySide6.QtWidgets import (QAbstractItemView, QCheckBox, QComboBox, QFrame, QGridLayout, QHeaderView, QLabel,
-                               QLayout, QPushButton, QRadioButton, QSizePolicy, QSpinBox, QStyle, QStyleOptionComboBox,
-                               QStyleOptionSpinBox, QTreeWidget, QTreeWidgetItem, QWidget)
+from PySide6.QtCore import QDate, QPointF, QRectF, QSize, Qt, Signal
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen, QTextCharFormat
+from PySide6.QtWidgets import (QAbstractItemView, QCalendarWidget, QCheckBox, QComboBox, QFrame, QGridLayout,
+                               QHeaderView, QLabel, QLayout, QMenu, QPushButton, QRadioButton, QSizePolicy, QSpinBox,
+                               QStyle, QStyleOptionComboBox, QStyleOptionSpinBox, QTreeWidget, QTreeWidgetItem, QWidget,
+                               QWidgetAction)
 
 from command_center.ui.palette import C
 
@@ -450,3 +452,59 @@ def rule() -> QFrame:
     line.setProperty("role", "rule")
     line.setFixedWidth(1)
     return line
+
+
+class WeekPicker(QPushButton):
+    """A week picked on a calendar that drops down from the button (ISO week numbers on its left, Monday
+    first, the week picked highlighted; no day after today), or "All dates". `changed` is emitted with the
+    week's Monday (a date), or None for all dates."""
+
+    changed = Signal(object)
+
+    def __init__(self, tip: str = ""):
+        super().__init__()
+        self.monday: date | None = None
+        if tip:
+            self.setToolTip(tip)
+        self.calendar = QCalendarWidget()
+        self.calendar.setFirstDayOfWeek(Qt.Monday)
+        self.calendar.setVerticalHeaderFormat(QCalendarWidget.ISOWeekNumbers)
+        self.calendar.setMaximumDate(QDate.currentDate())
+        plain = QTextCharFormat()
+        plain.setForeground(QColor(C["ink"]))
+        for day in (Qt.Saturday, Qt.Sunday):                # not in red: a week is the unit here
+            self.calendar.setWeekdayTextFormat(day, plain)
+        self.calendar.clicked.connect(lambda d: self._picked(d.toPython()))
+        self.menu = QMenu(self)
+        shown = QWidgetAction(self.menu)
+        shown.setDefaultWidget(self.calendar)
+        self.menu.addAction(shown)
+        self.menu.addSeparator()
+        self.menu.addAction("All dates", lambda: self.set_week(None))
+        self.setMenu(self.menu)
+        self.set_week(None, emit=False)
+
+    def _picked(self, day: date):
+        self.menu.hide()
+        self.set_week(day)
+
+    def _mark(self, monday: date | None, fmt: QTextCharFormat):
+        for i in range(7 if monday else 0):
+            self.calendar.setDateTextFormat(QDate(monday + timedelta(days=i)), fmt)
+
+    def set_week(self, day: date | None, emit: bool = True):
+        """Pick the week of `day` (None: all dates)."""
+        monday = day - timedelta(days=day.weekday()) if day else None
+        self._mark(self.monday, QTextCharFormat())
+        week = QTextCharFormat()
+        week.setBackground(QColor(C["select"]))
+        week.setForeground(QColor("white"))
+        self._mark(monday, week)
+        self.monday = monday
+        if monday:
+            self.calendar.setSelectedDate(QDate(monday))
+            self.setText(f"From week {monday.isocalendar().week} ({monday.day} {monday:%b %Y})")
+        else:
+            self.setText("All dates")
+        if emit:
+            self.changed.emit(monday)

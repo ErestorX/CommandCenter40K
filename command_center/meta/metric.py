@@ -10,10 +10,19 @@ Unsmoothed, popularity x relative win rate is exactly the share of the faction's
 earned: a choice everyone plays and that wins as often as the rest scores its popularity; one few play
 but that wins far more can still rank high. The win rate is smoothed towards the faction's (as if
 SMOOTHING more games had been played at the faction's rate), so that a list going 5-0 once doesn't top
-the table: the fewer its games, the closer to the faction's rate. A draw counts as half a win."""
+the table: the fewer its games, the closer to the faction's rate. A draw counts as half a win.
+
+Results imported without their list, or without their detachments, say nothing of what they leave out:
+each table counts only the lists that say (detachments: those naming theirs; units: those with units),
+the faction's win rate all of them. Sites publish the lists of the best results (undefeated or one loss)
+more than the others': among the results that say, those of each record weigh as much as among all the
+faction's results (saying()), so that the winners don't stand for everyone. The units as well; but a
+record none of whose lists is known is left out of them: with only the best results' lists, the units
+tell what the winners play."""
 from __future__ import annotations
 
 import math
+from collections import Counter
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 
@@ -56,10 +65,17 @@ class Sample:
         return self.lists >= RELEVANT_LISTS
 
 
-def win_rate(lists: Iterable[EventList]) -> float:
+Weight = Callable[[EventList], float]
+
+
+def one(_e: EventList) -> float:
+    return 1.0
+
+
+def win_rate(lists: Iterable[EventList], weight: Weight = one) -> float:
     lists = list(lists)
-    games = sum(e.games for e in lists)
-    return sum(e.score for e in lists) / games if games else 0.0
+    games = sum(weight(e) * e.games for e in lists)
+    return sum(weight(e) * e.score for e in lists) / games if games else 0.0
 
 
 def sample(lists: list[EventList]) -> Sample:
@@ -69,34 +85,56 @@ def sample(lists: list[EventList]) -> Sample:
     return Sample(len(lists), games, p, margin)
 
 
-def standing(name: str, chosen: list[EventList], every: list[EventList], baseline: float | None = None) -> Standing:
-    """`chosen`: the lists with it, among `every` (the faction's). baseline: the faction's win rate."""
-    p0 = win_rate(every) if baseline is None else baseline
-    games = sum(e.games for e in chosen)
-    score = sum(e.score for e in chosen)
+def standing(name: str, chosen: list[EventList], every: list[EventList], baseline: float | None = None,
+             weight: Weight = one) -> Standing:
+    """`chosen`: the lists with it, among `every` (the faction's). baseline: the faction's win rate. weight:
+    how much each list counts (saying())."""
+    p0 = win_rate(every, weight) if baseline is None else baseline
+    return totals(name, len(chosen), sum(weight(e) for e in chosen), sum(weight(e) * e.games for e in chosen),
+                  sum(weight(e) * e.score for e in chosen), sum(e.games for e in chosen),
+                  sum(weight(e) for e in every), p0)
+
+
+def totals(name: str, lists: int, weight: float, games: float, score: float, played: int, every: float,
+           p0: float) -> Standing:
+    """A choice's standing from its totals (what the meta database sums up): its lists, their weight, games
+    and score (weighed), its games as played; the weight of all the lists, the faction's win rate."""
     smoothed = (score + SMOOTHING * p0) / (games + SMOOTHING)
     relative = smoothed / p0 if p0 > 0 else 1.0
-    popularity = len(chosen) / len(every) if every else 0.0
-    return Standing(name, len(chosen), popularity, games, score / games if games else 0.0, smoothed, relative,
+    popularity = weight / every if every else 0.0
+    return Standing(name, lists, popularity, played, score / games if games else 0.0, smoothed, relative,
                     popularity * relative)
 
 
-def rank(lists: list[EventList], choices: Callable[[EventList], Iterable[str]]) -> list[Standing]:
+def rank(lists: list[EventList], choices: Callable[[EventList], Iterable[str]], weight: Weight = one) -> list[Standing]:
     """Every choice of the lists (`choices`: what a list chose, e.g. its detachment), the most successful
     first."""
-    p0 = win_rate(lists)
+    p0 = win_rate(lists, weight)
     by: dict[str, list[EventList]] = {}
     for e in lists:
         for c in dict.fromkeys(choices(e)):
             if c:
                 by.setdefault(c, []).append(e)
-    return sorted((standing(name, chosen, lists, p0) for name, chosen in by.items()),
+    return sorted((standing(name, chosen, lists, p0, weight) for name, chosen in by.items()),
                   key=lambda s: (-s.success, -s.lists, s.name))
+
+
+def saying(lists: list[EventList], what: Callable[[EventList], object]) -> tuple[list[EventList], Weight]:
+    """The lists that say `what` (their detachments, disposition), and how much each counts: the lists of
+    each record (4-1-0...) weigh as much among them as among all `lists`, the weights averaging 1. A
+    record none of whose lists says is left out."""
+    known = [e for e in lists if what(e)]
+    every = Counter(e.record for e in lists)
+    said = Counter(e.record for e in known)
+    weights = {r: every[r] / n for r, n in said.items()}
+    norm = len(known) / sum(weights[e.record] for e in known) if known else 1.0
+    return known, lambda e: weights[e.record] * norm
 
 
 def detachments(lists: list[EventList]) -> list[Standing]:
     """Each detachment on its own: a list with two counts for both."""
-    return rank(lists, lambda e: e.detachments)
+    known, weight = saying(lists, lambda e: e.detachments)
+    return rank(known, lambda e: e.detachments, weight)
 
 
 ARMY_DP = 3                                 # the Detachment Points of an army (11th edition)
@@ -110,15 +148,18 @@ def combinations(lists: list[EventList], dp: dict[str, int], total: int = ARMY_D
         if e.detachments and all(d in dp for d in e.detachments) and sum(dp[d] for d in e.detachments) == total:
             return [" + ".join(sorted(e.detachments))]
         return []
-    return sorted(rank(lists, combo), key=lambda s: (-s.lists, -s.success, s.name))[:top]
+    known, weight = saying(lists, lambda e: e.detachments)
+    return sorted(rank(known, combo, weight), key=lambda s: (-s.lists, -s.success, s.name))[:top]
 
 
 def dispositions(lists: list[EventList]) -> list[Standing]:
-    return rank(lists, lambda e: [e.disposition])
+    known, weight = saying(lists, lambda e: e.disposition)
+    return rank(known, lambda e: [e.disposition], weight)
 
 
 def units(lists: list[EventList]) -> list[Standing]:
-    out = rank(lists, lambda e: e.units)
+    lists, weight = saying(lists, lambda e: e.units)    # the lists published: mostly the best results'
+    out = rank(lists, lambda e: e.units, weight)
     for s in out:
         having = [e.units[s.name] for e in lists if s.name in e.units]
         s.copies = sum(having) / len(having)

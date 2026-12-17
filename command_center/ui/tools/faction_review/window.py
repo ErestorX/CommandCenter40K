@@ -8,8 +8,9 @@ thirds of the window:
   the cheapest first, filtered by name or keyword, shown on the right in full (profiles, weapons,
   abilities, composition, points, keywords);
 
-and the Meta analysis always in the right third: the tournament lists the user pasted for this faction,
-and what they say (command_center.ui.tools.faction_review.meta_panel, on command_center.meta).
+and the Meta analysis always in the right third: the faction's tournament results and what they say
+(command_center.ui.tools.faction_review.meta_panel, on command_center.meta). A detachment or a unit clicked
+there is shown here, on the left (show_detachment, show_datasheet).
 
 It needs no army list: the launcher opens it whatever is selected."""
 from __future__ import annotations
@@ -149,6 +150,34 @@ class FactionReviewWindow(ToolWindow):
         if view:
             views = [v["view"] for v in self.families[self.family_box.currentIndex()]["views"]]
             self.view_box.setCurrentIndex(views.index(view))
+
+    @staticmethod
+    def _key(t: Table, name: str):
+        """The key of the row named `name` (its case aside), or None."""
+        keys = {k.casefold(): k for k in t.keys() if isinstance(k, str)}
+        return keys.get(name.casefold())
+
+    def show_detachment(self, name: str) -> bool:
+        """Show a detachment of the faction on the left (Rules & detachments); False: it hasn't one so named."""
+        key = self._key(self.rules_list, name)
+        if key is None:
+            return False
+        self.tabs.setCurrentIndex(0)
+        self.rules_list.select(key)
+        self._show_rules()
+        return True
+
+    def show_datasheet(self, name: str) -> bool:
+        """Show a datasheet of the faction on the left (Datasheets), the filter cleared if it hides it; False:
+        the faction has none so named."""
+        if not any(ds.name.casefold() == name.casefold() for ds in self.faction.datasheets):
+            return False
+        if self._key(self.sheet_list, name) is None:
+            self.filter.setText("")                             # fills the list again
+        self.tabs.setCurrentIndex(1)
+        self.sheet_list.select(self._key(self.sheet_list, name))
+        self._show_datasheet()
+        return True
 
     def _family_changed(self, i: int):
         views = self.families[i]["views"] if 0 <= i < len(self.families) else []

@@ -14,13 +14,18 @@ from dataclasses import dataclass, field
 
 from command_center.meta.lists import Catalogue
 
-UNIT = re.compile(r"^(?:(?P<copies>\d+)\s*x\s+)?(?P<name>[^\[\(]+?)\s*[\(\[]\s*(?P<pts>\d+)\s*(?:pts?|points)\b[^\)\]]*[\)\]]",
+PREFIX = r"^(?:[A-Za-z]{1,6}\d+\s*:\s*)?(?:(?P<copies>\d+)\s*x\s+)?"       # "Char1: 1x ", "2x "
+UNIT = re.compile(PREFIX + r"(?P<name>[^\[\(]+?)\s*[\(\[]\s*(?P<pts>\d[\d,]*)\s*(?:pts?|points)\b[^\)\]]*[\)\]]",
                   re.I)
-DASH = re.compile(r"^(?:(?P<copies>\d+)\s*x\s+)?(?P<name>.+?)\s*[-–:]\s*(?P<pts>\d+)\s*(?:pts?|points)\b", re.I)
-BULLET = "•◦‣▪-*+>·"
+DASH = re.compile(PREFIX + r"(?P<name>.+?)\s*[-–:]\s*(?P<pts>\d[\d,]*)\s*(?:pts?|points)\b", re.I)
+BULLET = "•◦‣▪-*+>·└├│"
 # "Detachment: X", "Detachments: X, Y", "Detachment [3 Detachment Points]: X [2 ...], Y [1 ...]", "Force Disposition: Z"
 LABELLED = re.compile(r"^\W*(?P<key>detachments?|force disposition|disposition)\b[^:]*:\s*(?P<value>.+)$", re.I)
 BRACKETS = re.compile(r"\s*[\[\(][^\]\)]*[\]\)]")
+MODELS = re.compile(r"\s*[×x]\s*\d+$")         # "Jakhals ×10": its models, not copies
+# NewRecruit's compact exports ("+ FACTION KEYWORD: ...", "Char1: 1x Captain"): their "Nx" counts models
+MODELS_FIRST = re.compile(r"^(?:\W*FACTION KEYWORD\s*:|Char\d+\s*:)", re.M | re.I)
+TOTAL = re.compile(r"^\W*total army points\s*:\s*(\d[\d,]*)", re.I)    # "+ TOTAL ARMY POINTS: 2000pts"
 ARMY_POINTS = 500                           # a line of at least this many points that is no unit: the list's total
 CLOSE = 0.86                                # how close a name must be to a datasheet's to be taken for it
 
@@ -45,6 +50,15 @@ def _named(line: str, names: list[str]) -> str:
     return max(hits, key=len) if hits else ""
 
 
+def _all_named(line: str, names: list[str]) -> list[str]:
+    """Every name of `names` the line names as whole words, in its order, none inside a longer one:
+    "Da Big Hunt, Green Tide, and Madcap Meks (3 Detachment Points)" -> the three."""
+    n = f" {norm(line)} "
+    hits = [x for x in names if f" {norm(x)} " in n]
+    hits = [x for x in hits if not any(x != y and f" {norm(x)} " in f" {norm(y)} " for y in hits)]
+    return sorted(hits, key=lambda x: n.index(f" {norm(x)} "))
+
+
 def _datasheet(name: str, by_norm: dict[str, str]) -> str:
     key = norm(name)
     if key in by_norm:
@@ -58,6 +72,7 @@ def _datasheet(name: str, by_norm: dict[str, str]) -> str:
 def read_list(text: str, cat: Catalogue) -> ReadList:
     out = ReadList()
     by_norm = {norm(n): n for n in cat.datasheets}
+    models = bool(MODELS_FIRST.search(text))            # "10x Hearthkyn Warriors (100 pts)": 10 models, 1 unit
 
     def detachment(name: str):
         if name and name not in out.detachments:
@@ -66,6 +81,10 @@ def read_list(text: str, cat: Catalogue) -> ReadList:
     for raw in text.splitlines():
         line = raw.strip()
         if not line:
+            continue
+        total = TOTAL.match(line)
+        if total:
+            out.points = out.points or int(total.group(1).replace(",", ""))
             continue
         labelled = LABELLED.match(line)
         if labelled:
@@ -80,10 +99,12 @@ def read_list(text: str, cat: Catalogue) -> ReadList:
             continue
         found = UNIT.match(line) or DASH.match(line)
         if found:
-            name, pts = found.group("name").strip(" -–:"), int(found.group("pts"))
-            sheet = _datasheet(name, by_norm)
-            if sheet:
-                out.units[sheet] = out.units.get(sheet, 0) + int(found.group("copies") or 1)
+            name, pts = found.group("name").strip(" -–:"), int(found.group("pts").replace(",", ""))
+            name = MODELS.sub("", name)
+            sheets = [_datasheet(part, by_norm) for part in name.split(" + ")]     # "Leader + Bodyguard"
+            if all(sheets):
+                for sheet in sheets:
+                    out.units[sheet] = out.units.get(sheet, 0) + (1 if models else int(found.group("copies") or 1))
                 continue
             if pts >= ARMY_POINTS:
                 out.points = out.points or pts
@@ -91,9 +112,9 @@ def read_list(text: str, cat: Catalogue) -> ReadList:
             if not _named(line, cat.detachments) and not _named(line, cat.dispositions):
                 out.unknown.append(name)
                 continue
-        named = _named(line, cat.detachments)
-        if named:
-            detachment(named)
-        elif not out.disposition:
+        named = _all_named(line, cat.detachments)
+        for name in named:
+            detachment(name)
+        if not named and not out.disposition:
             out.disposition = _named(line, cat.dispositions)
     return out

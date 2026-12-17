@@ -4,3 +4,6 @@ PySide6-Essentials>=6.8
 # named by $UWUR_KEY_FILE, or ~/uwur.key (see command_center/README.md). Pinned to the commit the app is
 # tested with (UWUr 0.11.0)
 uwur @ git+https://github.com/ErestorX/UWUr.git@80bb27fc4d51689bb7ca3e0c9ec4bb41140540c9
+# The meta analysis' PostgreSQL client; its server, the app's own, is downloaded by the first update of
+# the meta data (command_center/meta/server.py)
+psycopg[binary]==3.3.10

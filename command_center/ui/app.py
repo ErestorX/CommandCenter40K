@@ -103,6 +103,8 @@ def main() -> None:
     refresh_data()
     if not ensure_key():                   # no key to UWUr's database: the user quit
         raise SystemExit(0)
-    win = App(AppContext())
+    ctx = AppContext()
+    qt.aboutToQuit.connect(ctx.close)
+    win = App(ctx)
     win.show()
     raise SystemExit(qt.exec())

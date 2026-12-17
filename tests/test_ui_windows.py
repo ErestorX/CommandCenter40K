@@ -14,7 +14,7 @@ from command_center.context import AppContext
 from command_center.data.missionbook import MissionBook
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
-from command_center.meta.lists import MetaStore
+from command_center.meta.db import MetaDB
 from tests.helpers import FIXTURE_ARMY
 from tests.test_holomap import build_json_dir
 
@@ -26,7 +26,7 @@ def fixture_context() -> AppContext:
     ctx._missions = MissionBook(build_json_dir())
     ctx._estimates = EstimateStore(Path(tempfile.mkdtemp()) / "estimates.json")
     ctx._games = GameStore(Path(tempfile.mkdtemp()))
-    ctx._meta = MetaStore(Path(tempfile.mkdtemp()))
+    ctx._meta = MetaDB(Path(tempfile.mkdtemp()))          # not created: no server
     ctx.test_plans_path = Path(tempfile.mkdtemp()) / "test_plans.json"
     return ctx
 

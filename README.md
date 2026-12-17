@@ -252,11 +252,31 @@ or other books) and browse it in two tabs, with its meta analysis always in the 
   other), the cheapest
   first, to filter by name or keyword, with its profiles, weapons, abilities, composition, points
   and keywords.
-- **Meta analysis**: what tournament lists of the faction say. **Open Listhammer** opens the
-  faction's results in your browser; open a player's list there (the icon on the line of their
-  result), copy it, and paste it in **Add list** with the player's record (4-1, or 3-1-1 with a
-  draw). The app reads the detachments, the Force Disposition and the units as you paste, and
-  shows anything it didn't recognise. Thirty lists or more make a sample worth reading.
+- **Meta analysis**: what tournament results of the faction say, from the app's **meta
+  database**. **Update** fills it from two sources:
+  - **Grimstat** ([grimstat-corpus](https://github.com/N041M/grimstat-corpus), on GitHub): every
+    player's result at the Best Coast Pairings and Tabletop Herald events Listhammer collects, with
+    the lists of those who went undefeated or lost once.
+  - **MiniHeadQuarters** ([miniheadquarters.com](https://miniheadquarters.com)): the results and,
+    at most events, every list of its Warhammer 40,000 solo events since the 11th edition (mostly
+    French), read one page a second.
+
+  The first Update creates the database: it downloads the app's own PostgreSQL (about 25 MB,
+  150 MB once unpacked, in `user_data/meta/pg`), then reads everything (about four minutes:
+  some 85,000 results and 11,000 lists). Later updates only add what is new (half a minute).
+  The server runs while the app does, on your computer only, and stops when you quit.
+
+  The button beside Update opens a calendar (ISO week numbers down its side): click a day, and
+  the analysis keeps the results from that day's week on (a balance update changes the meta);
+  **All dates**, under it, takes them all. Lists you pasted in earlier versions are kept in the
+  database. The Lists tab shows where each list came from; double-click one for its event.
+  Thirty results or more make a sample worth reading. **Trends** follows the faction month by month (its results,
+  win rate, and how often its most played detachments are picked); **Factions** ranks every
+  faction of the period by results, with its share and win rate (double-click one to show it).
+
+  Every detachment and unit the analysis names is clickable (a bar, a row, an archetype's units,
+  a list's or a month's detachments): the window shows it on the left, its rules or its datasheet.
+  A combination of several detachments offers a menu of them.
 
 The detachments and Force Dispositions are bar charts: how often each is picked, its win rate
 over it, and a dashed line at the faction's win rate (hover a bar for its numbers). Under the
@@ -269,6 +289,11 @@ rank high. A win rate over few games is pulled towards the faction's average, so
 doesn't top the table, and a draw counts as half a win. In their own tab, the two most
 successful **archetypes**: the lists grouped by detachment and units, each summed up as one list
 (its core units, its flex picks, its usual Force Disposition and its best result).
+
+Sites publish the best results' lists more than the others', so each table counts the results
+that say (their detachments, their units) as standing for all the results of the same record:
+a 3-0 list weighs as much as 3-0s are common, not more. Where only the winners' lists are known
+(Grimstat), the Units tab says so: its units are what the winners play.
 
 ## Good to know
 

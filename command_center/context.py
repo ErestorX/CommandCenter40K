@@ -4,7 +4,8 @@ Tools should read data through the context rather than loading their own, so eve
 and new tools get it for free:
     ctx.engine     UWUr's engine (uwur.api.Engine): its database (army rules, datasheets...) and the mathhammer
     ctx.missions   the mission deck and the battlefield layouts (command_center fetch)
-    ctx.meta       the tournament lists pasted for each faction's meta analysis (command_center.meta)
+    ctx.meta       the meta database: tournament results for the meta analysis (command_center.meta.db), its
+                   PostgreSQL server stopped by close() when the app quits
 """
 from __future__ import annotations
 
@@ -20,7 +21,7 @@ from command_center.analysis.plan import PlanStore
 from command_center.data.missionbook import MissionBook
 from command_center.deploy.estimates import EstimateStore
 from command_center.deploy.games import GameStore
-from command_center.meta.lists import MetaStore
+from command_center.meta.db import MetaDB
 
 
 @dataclass
@@ -40,7 +41,7 @@ class AppContext:
         self._army_plans: ArmyPlanStore | None = None
         self._estimates: EstimateStore | None = None
         self._games: GameStore | None = None
-        self._meta: MetaStore | None = None
+        self._meta: MetaDB | None = None
         self.test_plans_path: Path | None = None        # the Engagement Optimizer's tests, when not the user's file
 
     @property
@@ -89,11 +90,16 @@ class AppContext:
         return self._games
 
     @property
-    def meta(self) -> MetaStore:
-        """The tournament lists pasted for each faction view (the Faction Review's meta analysis)."""
+    def meta(self) -> MetaDB:
+        """The meta database (the Faction Review's meta analysis): its server starts when first asked."""
         if self._meta is None:
-            self._meta = MetaStore()
+            self._meta = MetaDB()
         return self._meta
+
+    def close(self) -> None:
+        """When the app quits: stop what runs beside it (the meta database's server, if it started it)."""
+        if self._meta is not None:
+            self._meta.close()
 
     # what is saved for a list file, by its name: to say what goes with it, then to let it go
     def list_data(self, list_name: str) -> dict[str, int]:

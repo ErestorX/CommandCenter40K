@@ -48,12 +48,15 @@ jobs:
       # "python -m PyInstaller", not the "pyinstaller" command: only the first has this folder on its path,
       # and without it --collect-submodules finds nothing (v1.0.0 shipped without its tools).
       # The tag is the app's version: it compares it with the latest release's (command_center/release.py).
+      # psycopg loads its compiled half (psycopg_binary: libpq and its DLLs) by name, which PyInstaller
+      # doesn't see: --collect-all psycopg_binary.
       - name: Build (Windows)
         if: runner.os == 'Windows'
         run: |
           Set-Content version.txt $env:GITHUB_REF_NAME -Encoding ascii
           python -m PyInstaller main.py --name "$env:APP_NAME" --windowed --noconfirm `
             --collect-submodules command_center --collect-submodules uwur --collect-data uwur `
+            --collect-submodules psycopg --collect-all psycopg_binary `
             --exclude-module tkinter --icon assets/icon/icon.ico `
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" `
             --add-data "assets/demo:assets/demo" --add-data "assets/licenses:licenses" --add-data "version.txt:."
@@ -93,6 +96,7 @@ jobs:
           python -m pip install certifi
           python -m PyInstaller main.py --name "$APP_NAME" --windowed --noconfirm \
             --collect-submodules command_center --collect-submodules uwur --collect-data uwur \
+            --collect-submodules psycopg --collect-all psycopg_binary \
             --exclude-module tkinter --collect-data certifi \
             --icon assets/icon/icon.icns --osx-bundle-identifier com.erestorx.commandcenter40k \
             --add-data "assets/fonts:assets/fonts" --add-data "assets/icon:assets/icon" \

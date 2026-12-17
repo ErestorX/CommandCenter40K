@@ -78,7 +78,8 @@ copy until it is moved). From the source there is no version and nothing is chec
 Saved state, all in `user_data/` (git-ignored): `test_plans.json` (the Engagement Optimizer's
 tests, per list file, side and unit), `army_plans.json` (its army plans, per pair of lists),
 `estimates.json` (the Disposition Cogitator's Estimates, per pairing and first player),
-`meta/<faction view>.json` (the tournament lists pasted in the Faction Review, with their records),
+`meta/pg/` (the meta database: its PostgreSQL and its data), `meta/<faction view>.json` (tournament
+lists pasted in the Faction Review of earlier versions, taken into the meta database by its first update),
 `games/<attacker's list> vs <defender's list>.json` (the Field Holomap's game for a pair of
 lists: see below).
 
@@ -146,10 +147,17 @@ command_center/
     territory.py          the line between the two players' territories (the halves holding their zones)
     sight.py              line of sight by ray casting (dense terrain, ruin edges, board edges)
   meta/                   meta analysis of a faction's tournament lists (no UI)
-    lists.py              EventList (detachments, disposition, units, record), MetaStore: user_data/meta/
+    lists.py              EventList (detachments, disposition, units, record); MetaStore: the lists pasted before
+                          the database (user_data/meta/<view>.json)
     reader.py             a list pasted as text, read against UWUr's names (Catalogue)
     metric.py             success = share of the faction's wins, smoothed; the sample's margin
     archetypes.py         the lists grouped by detachment and units; the two most successful, summed up
+    server.py             the app's own PostgreSQL: downloaded, initialised, started and stopped (user_data/meta/pg/)
+    db.py                 the meta database: its tables, storing events and pasted lists, the analysis in SQL
+    update.py             the one Update: the database created if it isn't, then every source's new results
+    sources.py            what the sources share: their format, the factions matched, a result as a view sees it
+    grimstat.py           Grimstat's corpus (GitHub): BCP / Tabletop Herald results and the best lists, by month
+    mhq.py                MiniHeadQuarters: its 40k events' results and army lists, a page a second
   analysis/               Engagement Optimizer back end (no UI)
     plan.py               per-unit test plans (selections among UWUr's options), saved to user_data/test_plans.json
     sweep.py              build every test (and the variants the plan needs), run them as UWUr duels in
@@ -182,7 +190,7 @@ command_center/
       cogitator/          the Disposition Cogitator: the matrix of Force Dispositions (needs no list)
                           estimate.py: a pairing's Estimate panel (primaries to score | its three layouts)
       faction_review/     the Faction Review: rules, datasheets, meta analysis of one faction (needs no list)
-                          meta_panel.py: the Meta analysis tab and its Add list dialog
+                          meta_panel.py: the Meta analysis, its Update and its week picked on a calendar
       auspex/             the Armies Auspex: one unit against another (army panels | results)
       optimizer/          the Engagement Optimizer (test plans | run | results window)
       holomap/           the Field Holomap: missions + army summaries | the pairing's three layouts
@@ -316,15 +324,53 @@ detachment's banner and heading bars; in every rule's text (`rules_text.text_htm
 all-capitals line is a heading and a "LABEL: text" line has its label in bold.
 
 Meta analysis (`meta_panel.py`, on `command_center.meta`, which has no Qt and can serve other
-tools): the lists are pasted by the user, one at a time, with their record. The app fetches nothing
-from tournament sites: Listhammer's robots.txt disallows `/api/` and `/list/` to every client, so
-"Open Listhammer" only opens the faction's page in the user's browser. `reader.read_list` takes
-unit lines ("Name (80 Points)", "Name [80pts]", "2x Name - 160pts"), skips indented and bulleted
-ones, and finds the detachments ("Detachment [3 Detachment Points]: A [2 ...], B [1 ...]" or lines
-naming one: a list can have several, each ranked on its own) and the Force Disposition (the
-missions' names) by name; what names
-no datasheet is shown in the dialog and left out. Lists are saved per view in
-`user_data/meta/<view>.json` (`ctx.meta`).
+tools; a detachment or unit clicked there goes to the window's `show_detachment` / `show_datasheet`,
+the archetypes' as `detachment:` / `datasheet:` links) reads the **meta database** (`db.py`, `ctx.meta`): the app's own PostgreSQL (`server.py`),
+which the first Update installs in `user_data/meta/pg/` (zonky's minimal build of PostgreSQL
+`VERSION`, from Maven Central, its SHA-256 pinned per platform in `BINARIES`: Windows x64 and macOS
+arm64; `initdb` with a random password in `user_data/meta/pg/password`, scram-sha-256) and runs on a
+free port of 127.0.0.1 while the app does (`AppContext.close` on `aboutToQuit` stops it; another
+instance finds it through `postmaster.pid`). pg_ctl's output goes to a file, never a pipe: on Windows
+the server inherits the handles. Tables: `source` (a source's state between updates), `event`,
+`result` (a player's result as the source gives it, with their list's text when published),
+`entry` (a result as a faction view sees it: UWUr's names) and `entry_unit` (its list's units).
+
+Update (`update.py`, off the window's thread with `ui.worker.Task`; its own UWUr `Engine` for the
+catalogues) creates the database if it isn't, takes in once the lists pasted before it
+(`user_data/meta/<view>.json`, `MetaStore`), then asks each source for what it has new, a source
+failing without stopping the others, and ends with `ANALYZE`. `MetaDB.put_event` stores an event in
+place of what was stored for it: its standings, and each one's entries for the views it is of
+(`sources.views_of`, `sources.entry`: factions matched by name, "Genestealer Cult", "Tyranids -
+Genestealers Cult"; Ultramarines... counted as Space Marines, their view getting the lists naming
+the chapter); a list another source has at an event of the same day is left out. `grimstat.py`
+downloads Grimstat's corpus from GitHub, a month at a time (its results files joined to its lists
+files: the lists of the undefeated and one-loss players), the months it lacks, those changed and the
+last two; nothing is read from Listhammer itself (its robots.txt disallows `/api/` and `/list/`).
+`mhq.py` reads MiniHeadQuarters' ended 40k solo events since `SINCE` (the 11th edition's), under the
+app's name, a page a second (`DELAY`): the index, then each event's results page (each player's
+rounds, W / L / D) and army-lists page (joined by handle, case aside); an event is read once, again
+only while recent and without results; Incursion / 1000-point events are skipped. A pasted list is
+a result of an event of its own (source "pasted"). `reader.read_list` takes unit lines ("Name (80
+Points)", "Name [80pts]", "2x Name - 160pts", "Char1: 1x Name (80 pts)", "Leader + Bodyguard (300
+points)"; in NewRecruit's compact exports "10x Name" counts models, not copies), skips indented and
+bulleted ones, and finds the detachments ("Detachment [3 Detachment Points]: A [2 ...], B [1 ...]"
+or lines naming them: a list can have several, each ranked on its own) and the Force Disposition
+(the missions' names) by name; what names no datasheet is left out. The period is a week picked on a
+calendar (`widgets.WeekPicker`: ISO week numbers, the week highlighted): the results from its Monday on.
+
+The analysis is SQL (`MetaDB.standings`, `sample`, `lists`, `factions`, `months`), over a view's
+entries of a period: `STANDINGS` sums up each choice's lists, weight, games and score, and
+`metric.totals` (the formula `metric.standing` uses) makes its standing; tests/test_meta_db.py checks
+the SQL against the Python on the same results. Trends: a view month by month (`months`: its
+sample, and the pick rate of its three most played detachments each month); Factions: every view
+among the period's results (`factions`: a result may be of two views, a chapter's and the Space
+Marines').
+
+Sites publish the best results' lists more than the others', and Listhammer's results often lack
+their detachments: each table counts only the results that say (`metric.saying`), those of each
+record (4-1-0...) weighing as much among them as among all the faction's results, so that their
+weighted win rate is the faction's. A record none of whose results says is left out; the Units tab
+says when some records have no list (with Grimstat alone, its units are what the winners play).
 
 Success (`metric.py`) = popularity x relative win rate: the share of the faction's lists with the
 choice, times its win rate smoothed towards the faction's (`SMOOTHING` = 10 games at the

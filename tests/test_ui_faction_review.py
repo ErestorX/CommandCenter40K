@@ -1,15 +1,19 @@
 """The Faction Review, without a screen: browsing a faction's rules and datasheets, and its meta analysis
 with lists added through the dialog."""
+import datetime
 import os
 import unittest
+from unittest import mock
 
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QUrl
 
 from command_center.meta.lists import EventList
-from command_center.ui.tools.faction_review.meta_panel import AddListDialog, parse_record
+from command_center.meta.reader import read_list
+from command_center.ui.tools.faction_review.meta_panel import LIST_DETACHMENTS
 from command_center.ui.tools.faction_review.window import CATEGORIES, OTHER, category, first_points
+from tests.meta_server import meta_db
 from tests.test_meta import GW_APP
 from tests.test_ui_windows import fixture_context
 
@@ -104,43 +108,97 @@ class FactionReviewTest(unittest.TestCase):
                 group.append(key)
         self.assertFalse(t.topLevelItem(0).flags() & Qt.ItemIsSelectable)           # a heading can't be picked
 
+    def use_db(self):
+        """A meta database of the tests' own for the window (tests/meta_server.py), dropped after."""
+        db, old = meta_db(), self.ctx._meta
+        self.ctx._meta = self.win.meta.db = db
+        self.addCleanup(db.drop)
+        self.addCleanup(setattr, self.ctx, "_meta", old)
+        return db
+
     def test_meta_analysis(self):
         win, meta = self.win, self.win.meta
-        self.assertIn("no tournament list yet", meta.summary.text())
-        dialog = AddListDialog(meta, meta.cat)
-        self.assertFalse(dialog.save_btn.isEnabled())
-        dialog.text.setPlainText(GW_APP)
-        self.assertEqual(dialog.chosen(), ["Gladius Task Force"])                   # read from the list
-        self.assertIn("Made Up Unit", dialog.found.text())                          # what was left out, shown
-        self.assertFalse(dialog.save_btn.isEnabled())                               # no record yet
-        dialog.record.setText("4-1")
-        dialog.player.setText("Hugo")
-        self.assertTrue(dialog.save_btn.isEnabled())
-        dialog.save()
-        e = dialog.entry
-        self.assertEqual((e.wins, e.losses, e.draws, e.player, e.points), (4, 1, 0, "Hugo", 1990))
-        self.assertEqual((e.units["Intercessor Squad"], e.detachments), (2, ["Gladius Task Force"]))
-        self.ctx.meta.add(win.view, e)
-        self.ctx.meta.add(win.view, EventList(["Gladius Task Force"], {"Captain": 1, "Intercessor Squad": 2}, 3, 2))
+        self.assertIn("No meta database yet", meta.status.text())
+        self.assertEqual(meta.week.text(), "All dates")
+        self.assertFalse(hasattr(meta, "add_list"))                                 # no list pasted here
+        db = self.use_db()
+        r = read_list(GW_APP, meta.cat)                     # as the lists pasted before the database were read
+        e = EventList(r.detachments, r.units, 4, 1, player="Hugo", points=r.points, text=GW_APP)
+        db.add_pasted(win.view, meta.cat, e)
+        db.add_pasted(win.view, meta.cat, EventList(["Gladius Task Force"], {"Captain": 1, "Intercessor Squad": 2},
+                                                    3, 2))
         meta.refresh()
         self.assertIn("2 lists", meta.summary.text())
         self.assertEqual([it.key for it in meta.detachments.items], ["Gladius Task Force"])
         self.assertEqual((meta.detachments.items[0].pick, meta.detachments.items[0].win), (1.0, 0.7))   # 7 wins of 10
         self.assertEqual(meta.combinations.keys(), ["Gladius Task Force"])          # 3 DP on its own
-        self.assertEqual(meta.tabs.tabText(1), "Dispositions")
+        meta.refresh()                                                      # its legend: once, however often
+        self.assertEqual([name for name, _ in meta.detachments.legend], ["Pick rate", "Win rate", "Faction win rate"])
+        self.assertEqual([meta.tabs.tabText(i) for i in range(meta.tabs.count())],
+                         ["Detachments", "Dispositions", "Units", "Lists", "Archetypes", "Trends", "Factions"])
         self.assertIs(meta.parent(), win.tabs.parent())                    # beside the tabs, not in them
         self.assertGreater(win.tabs.width(), meta.width())
         self.assertIn("Intercessor Squad", meta.units.keys())
         self.assertIn("1. Gladius Task Force", meta.archetypes.text.toPlainText())
-        meta.lists.select(0)
-        meta.remove_list(ask=False)
-        self.assertIn("1 list ", meta.summary.text())
-        self.ctx.meta.remove(win.view, 0)
+        self.assertEqual(meta.factions.keys(), [win.view])                  # the tournament stats: every faction
+        self.assertEqual(meta.trends.keys(), [])                            # pasted without a day: in no month
+        self.assertIn("2 results, 1 with their list", meta.status.text())
 
-    def test_records(self):
-        self.assertEqual(parse_record("4-1"), (4, 1, 0))
-        self.assertEqual(parse_record(" 3 - 1 - 1 "), (3, 1, 1))
-        self.assertIsNone(parse_record("four wins"))
+        # a detachment or a unit clicked: shown on the left
+        win.filter.setText("zzz")                                           # hides every datasheet
+        meta.units.itemClicked.emit(meta.units.row("Intercessor Squad"), 0)
+        self.assertEqual((win.tabs.currentIndex(), win.sheet_list.selected_key()), (1, "Intercessor Squad"))
+        self.assertEqual(win.filter.text(), "")
+        self.assertIn("Intercessor Squad", win.sheet_text.text.toPlainText())
+        meta.detachments.on_click("Gladius Task Force")                     # a bar of the chart
+        self.assertEqual((win.tabs.currentIndex(), win.rules_list.selected_key()), (0, "Gladius Task Force"))
+        self.assertIn("Gladius Task Force", win.rules_text.text.toPlainText())
+        win.rules_list.select("army")
+        meta.lists.itemClicked.emit(meta.lists.topLevelItem(0), LIST_DETACHMENTS)
+        self.assertEqual(win.rules_list.selected_key(), "Gladius Task Force")
+        self.assertIn('href="datasheet:Intercessor%20Squad"', meta.archetypes.text.toHtml())
+        meta._link_clicked(QUrl("datasheet:Captain"))                      # a unit of the archetypes
+        self.assertEqual((win.tabs.currentIndex(), win.sheet_list.selected_key()), (1, "Captain"))
+        self.assertFalse(win.show_detachment("No Such Detachment"))
+        self.assertFalse(win.show_datasheet("No Such Unit"))
+        self.assertEqual(win.sheet_list.selected_key(), "Captain")          # nothing else shown
+
+    def test_one_update(self):
+        from command_center.meta import grimstat, update
+        from tests.test_meta import LISTS, RESULTS
+        meta = self.win.meta
+        self.use_db()
+
+        class Source:                                   # Grimstat's results, without the network
+            LABEL, UNIT = grimstat.LABEL, "month"
+
+            @staticmethod
+            def update(db, conn, cats, progress):
+                progress("Grimstat: 2026-11…")
+                with conn.transaction():
+                    db.put_event(conn, grimstat.NAME, "x", grimstat.merge(RESULTS, LISTS)[0], True, cats)
+                return 1
+        with mock.patch.object(update, "SOURCES", [Source]):
+            meta.update_btn.click()
+            self.assertFalse(meta.update_btn.isEnabled())                     # one update at a time
+            meta.task.wait(60000)
+            for _ in range(50):
+                if meta.task is None:
+                    break
+                self.qt.processEvents()
+        self.assertTrue(meta.update_btn.isEnabled())
+        self.assertIn("Grimstat: 1 month read", meta.status.text())
+        self.assertIn("2 results (1 with their list)", meta.summary.text())
+        self.assertEqual(meta.lists.topLevelItem(0).text(5), "Grimstat")        # only the list, from Grimstat
+        self.assertEqual(meta.trends.keys(), ["2026-11"])
+        meta.week.set_week(datetime.date(2026, 11, 4))                       # from the week of Monday 2 November
+        self.assertEqual((meta.since(), meta.week.text()), ("2026-11-02", "From week 45 (2 Nov 2026)"))
+        self.assertIn("no tournament list yet", meta.summary.text())          # the event: 1 November
+        meta.week.set_week(datetime.date(2026, 10, 30))
+        self.assertIn("2 results", meta.summary.text())
+        meta.week.menu.actions()[-1].trigger()                                # All dates
+        self.assertIsNone(meta.since())
+
 
 
 if __name__ == "__main__":

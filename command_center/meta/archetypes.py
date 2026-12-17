@@ -86,6 +86,7 @@ def summarise(group: list[EventList], every: list[EventList]) -> Archetype:
 
 def archetypes(lists: list[EventList], count: int = 2) -> list[Archetype]:
     """The `count` most successful archetypes; groups of several lists before single lists."""
+    lists = [e for e in lists if e.units]           # the results without their list: nothing to group
     found = [summarise(g, lists) for g in groups(lists)]
     found.sort(key=lambda a: (len(a.lists) < 2, -a.standing.success, -len(a.lists)))
     return found[:count]

@@ -279,6 +279,8 @@ class _Items(Chart):
     def _hover(self, key):
         if key is not self._hovered:
             self._hovered = key
+            clickable = key is not None and self.on_click is not None
+            self.surface.setCursor(Qt.PointingHandCursor if clickable else Qt.ArrowCursor)
             self.surface.update()
 
     def moved(self, pos, screen_pos):
@@ -478,16 +480,16 @@ class RateChart(_Items):
     ROW = 38
     PICK, WIN = SLOTS[0], SLOTS[1]
 
-    def __init__(self):
-        super().__init__()
+    def __init__(self, on_click: Callable[[object], None] | None = None):
+        super().__init__(on_click)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarAlwaysOff)
         self.reference: float | None = None
-        self.legend = [("Pick rate", self.PICK), ("Win rate", self.WIN)]
+        self.rates_legend = [("Pick rate", self.PICK), ("Win rate", self.WIN)]
 
     def set_rates(self, items: list[RateItem], reference: float | None = None, empty_text: str = ""):
         self.reference = reference
-        self.set_data(items, legend=self.legend + ([("Faction win rate", INK_2)] if reference is not None else []),
-                      empty_text=empty_text)
+        faction = [("Faction win rate", INK_2)] if reference is not None else []
+        self.set_data(items, legend=self.rates_legend + faction, empty_text=empty_text)
 
     TOP = 44                          # the legend, then the scale's values
 

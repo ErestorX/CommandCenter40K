@@ -92,6 +92,14 @@ QMenu {{ background: {raised}; color: {ink}; border: 1px solid {line}; padding: 
 QMenu::item {{ padding: 4px 18px; }}
 QMenu::item:selected {{ background: {select}; color: white; }}
 QMenu::item:disabled {{ color: {dim}; background: transparent; }}
+QCalendarWidget QWidget#qt_calendar_navigationbar {{ background: {raised}; }}
+QCalendarWidget QToolButton {{ color: {ink}; background: transparent; border: none; padding: 3px 8px; }}
+QCalendarWidget QToolButton:hover {{ background: {hover}; }}
+QCalendarWidget QToolButton::menu-indicator {{ image: none; width: 0px; }}
+QCalendarWidget QAbstractItemView {{ background: {field}; color: {ink}; outline: none;
+    selection-background-color: {select}; selection-color: white; }}
+QCalendarWidget QAbstractItemView:disabled {{ color: {dim}; }}
+QCalendarWidget QSpinBox {{ padding-right: 2px; }}
 QGroupBox {{ border: 1px solid {line}; margin-top: 9px; padding-top: 4px; }}
 QGroupBox::title {{ subcontrol-origin: margin; left: 8px; padding: 0px 3px; color: {muted}; }}
 QComboBox {{ background: {field}; color: {ink}; border: 1px solid {line}; padding: 2px 6px; }}

@@ -22,12 +22,21 @@ class EventList:
     event: str = ""
     player: str = ""
     date: str = ""                          # as the user wrote it (ISO preferred)
-    text: str = ""                          # the list as pasted
+    text: str = ""                          # the list as pasted ("": a result whose list wasn't published)
+    source: str = ""                        # where it was imported from (command_center.meta.sources); "": pasted
+    url: str = ""                           # its event's page
+    title: str = ""                         # the list's own name, when it has one
+    id: int = 0                             # its result in the meta database (command_center.meta.db)
 
     @property
     def detachment(self) -> str:
         """Its detachments as one name: "Court of the Phoenician + Spectacle of Slaughter"."""
         return " + ".join(self.detachments)
+
+    @property
+    def has_list(self) -> bool:
+        """Whether its units are known (a list), not only its result."""
+        return bool(self.units)
 
     @property
     def games(self) -> int:
@@ -59,7 +68,8 @@ def _file_name(view: str) -> str:
 
 
 class MetaStore:
-    """The tournament lists saved for each faction view, one JSON file per view."""
+    """The tournament lists pasted for each faction view before the meta database (command_center.meta.db), one
+    JSON file per view: what the database takes in when it is created."""
 
     def __init__(self, folder: Path | None = None):
         self.folder = Path(folder) if folder else config.USER_DATA_DIR / "meta"
