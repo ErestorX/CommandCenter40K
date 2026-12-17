@@ -116,8 +116,9 @@ rather than just an average.
   is always at Engagement. Each model shoots either its pistols or its other guns: tick a weapon
   to choose that type for the whole unit. A Hunter weapon (melta rifle, thunder hammer...) is one
   entry: it uses its Hunter profile against monsters and vehicles by itself.
-  Hover an option to read its rule (a stratagem's cost and timing too). The numbers update as
-  you tick.
+  Each stratagem shows its cost ("Command Re-Roll · 1 CP"); hover an option to read its rule (a
+  stratagem's timing, and how long it lasts, too). The numbers update as you tick. A weapon that
+  doesn't fire says why when you hover it.
 - Other units of the same list can help: each side lists the units whose auras and abilities
   can change this fight (the Incursors' *Divinator-class Auspexes*, a Warboss's aura...). Tick
   one and its rules join the duel, taken to be within range; what they need (a target they
@@ -131,7 +132,8 @@ rather than just an average.
   each model's chance to survive. The table under the chart follows the firing order; hover a
   weapon to see the rules applied to it.
 - The little eye icons open the army's rules, detachments and stratagems, or a unit's
-  abilities, each saying whether the simulation applies it fully, in part or not.
+  abilities, each saying whether the simulation applies it fully, in part or not; a stratagem
+  the simulation doesn't play says what it does instead ("it acts on: movement, charges").
 - **Split Units**, next to the army's eye: the units that can be split in two in the Declare
   Battle Formations step, by a rule of their own (Combat Squads, Let Loose the Wolves...) or by a
   transport of the list (a Venom splits one Kabalite Warriors unit). Tick the ones to split (or
@@ -201,8 +203,20 @@ battlefield layouts of that matchup with their deployment zones, terrain and obj
 - Select a unit and switch on what you want to see around it: how far it moves, advances and
   charges, its distance to each objective, its line of sight and weapon ranges, and the
   targets the Optimizer planned for it.
-- Only interested in one layout? Untick the others next to the legend and the boards left
-  take all the room.
+  With Charge on, each enemy unit shows the selected unit's chance to charge it from where it
+  stands (after its move, with Movement on too), its own charge rules and re-rolls included.
+  The Optimizer's targets carry what the plan expects: "1st · 50% · kills 25%".
+- Select a unit, then right-click an enemy unit: under **Armies Auspex** the menu opens the duel
+  between the two as they stand, either one attacking, shooting or charging (the distance edge
+  to edge, the target in cover when its base is on terrain).
+- Only interested in one layout? Press **Focus** on it, and it takes all the room (press it
+  again for the others), or untick the others next to the legend.
+- The mouse wheel zooms around the pointer; drag the ground (or with the middle button) to move
+  around, double-click the ground to see the whole board again.
+- **Shift + drag** measures, anywhere: from one unit to another it also gives the distance edge
+  to edge, as the rules measure. Click or Esc to take the measure off.
+- **Ctrl+Z** undoes what you did to the boards (a unit put on, moved, turned, its models...),
+  **Ctrl+Y** does it again.
 
 ![One layout, larger](assets/screenshots/field-holomap-one-layout.png)
 
@@ -295,10 +309,34 @@ that say (their detachments, their units) as standing for all the results of the
 a 3-0 list weighs as much as 3-0s are common, not more. Where only the winners' lists are known
 (Grimstat), the Units tab says so: its units are what the winners play.
 
+### The Servitor - ask about rules, lists, the meta and your game
+
+The Servitor is an assistant you talk to in **Claude** (Claude Code, or Claude Desktop), on your own
+Claude subscription. It answers from the rules (core rules with their numbers, FAQ and errata,
+datasheets, stratagems, missions), from UWUr's simulation, from the meta database, and from what
+Command Center shows: your lists, the duel in the Auspex, the Optimizer's plan, the game on the
+Holomap. It can also ask the app to do things: open a duel in the Auspex, show a datasheet in the
+Faction Review, add an Optimizer test, place a unit on the Holomap. Each time, a small window asks
+you first, and nothing happens unless you accept.
+
+- **Ask the Servitor**, at the top of every window (or **Ctrl+Shift+S**), opens a Claude Code session
+  told where you are ("I'm in Command Center's Armies Auspex: Boyz vs Intercessor Squad").
+- Setting it up, once: the Servitor is its own project,
+  [WarhammerServitor](https://github.com/ErestorX/WarhammerServitor). Clone it, create its virtual
+  environment and install it (`pip install -e .`, and UWUr with the same key as this app), import its
+  data (`servitor fetch --import`, `servitor fetch-rules --import`, `servitor fetch-factions --import`),
+  then run `servitor setup`: it registers the Servitor with Claude Code and Claude Desktop, and tells
+  Command Center where it is.
+- Command Center answers the Servitor while it runs, through a connection open to your own computer only;
+  when it isn't running, the Servitor starts a window-less part of it to read your saved work and the
+  meta.
+
 ## Good to know
 
 - Nothing leaves your computer: lists are in `lists/`, your saved work in `user_data/` (on a Mac,
-  both in `~/Library/Application Support/Command Center 40K`).
+  both in `~/Library/Application Support/Command Center 40K`). The Servitor, an assistant you talk
+  to in Claude (Claude Code or Claude Desktop), reads the app through a connection open to your own
+  computer only: what you ask it, and what it reads to answer, goes to Claude as any chat does.
 - The numbers come from a simulation (thousands of dice rolls per matchup), so they are very
   close to the true odds but can move by a decimal from one run to the next.
 - Not every special rule is simulated: the rules windows (the eye icons) say which ones are, in

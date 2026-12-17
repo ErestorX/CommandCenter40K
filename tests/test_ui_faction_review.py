@@ -62,6 +62,13 @@ class FactionReviewTest(unittest.TestCase):
         text = win.rules_text.text.toPlainText()
         for part in ("Gladius Task Force", "DETACHMENT RULE", "ENHANCEMENTS", "STRATAGEMS"):
             self.assertIn(part, text)
+        from command_center.rules_text import simulation_note
+        notes = [simulation_note(s) for d in win.faction.detachments for s in d.stratagems]
+        self.assertTrue(any(n.startswith("Not simulated (it acts on: ") for n in notes))    # what UWUr can't play
+        shown = [n for d in win.faction.detachments if d.name == "Gladius Task Force"
+                 for s in d.stratagems if (n := simulation_note(s))]
+        for n in shown:
+            self.assertIn(n, text)                                                       # on the stratagems' cards
 
     def test_datasheets(self):
         win = self.win

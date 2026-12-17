@@ -106,5 +106,9 @@ def main() -> None:
     ctx = AppContext()
     qt.aboutToQuit.connect(ctx.close)
     win = App(ctx)
+    from command_center.ui.bridge_host import BridgeHost
+    bridge = BridgeHost(win)                # the Servitor reads the app through it (command_center.bridge)
+    bridge.start()
+    qt.aboutToQuit.connect(bridge.stop)
     win.show()
     raise SystemExit(qt.exec())

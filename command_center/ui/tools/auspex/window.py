@@ -32,6 +32,7 @@ class AuspexWindow(ToolWindow):
         super().__init__(app, selection)
         self.phase = "shooting"
         self._gen = 0                       # the latest duel asked for: older ones' results are dropped
+        self.last_duel: dict | None = None  # the duel on show, as asked and as UWUr answered (the Servitor's bridge)
         self._ready = False
         self._timer = QTimer(self)
         self._timer.setSingleShot(True)
@@ -156,6 +157,7 @@ class AuspexWindow(ToolWindow):
             self.results.empty(title, f"No {'melee' if self.phase == 'fight' else 'ranged'} weapons selected.")
             return
         attacker, defender, cond = att.side(), dfn.side(), self.conditions()
+        self._asked = (gen, att.army, att.index, dfn.army, dfn.index, attacker, defender, cond, weapons, trials)
         self.results.busy(title)
         ctx = self.ctx
 
@@ -184,6 +186,38 @@ class AuspexWindow(ToolWindow):
         else:
             self.results.show_result(title, result, seconds)
             self.right.show_result(result)
+            asked = getattr(self, "_asked", None)
+            if asked and asked[0] == gen:                   # what is on show, as it was asked (the Servitor's bridge)
+                self.last_duel = dict(zip(("attacker_list", "attacker_index", "defender_list", "defender_index",
+                                           "attacker", "defender", "conditions", "weapons", "trials"), asked[1:]),
+                                      result=result, at=time.time())
+
+
+def open_duel(app: "App", attacker, attacker_index: int, defender, defender_index: int, phase: str = "shooting",
+              flags=(), distance: float | None = None, stratagems=()) -> tuple[AuspexWindow, list[str]]:
+    """Open the Auspex on one duel, set up as asked (the Servitor's bridge, the Field Holomap): the two lists
+    (SavedList) and their units, the phase, the distance (the shooting phase's), board states and the
+    attacker's stratagems, each ticked on the side it belongs to if this matchup offers it. The window, and
+    what wasn't offered."""
+    win = app.open_tool("auspex", Selection(attacker, defender))
+    for panel, index in ((win.left, attacker_index), (win.right, defender_index)):
+        panel.units_tree.select(index)
+        panel.on_unit()
+    if phase != win.phase:
+        win.set_phase(phase)
+    if distance is not None and phase == "shooting":
+        win.left._range_box.setEditText(f'{distance:g}"')
+    missing = []
+    for key in [f"flag:{f}" for f in flags] + [f"strat:{s}" for s in stratagems]:
+        panel = win.right if key.startswith("flag:target.") else win.left
+        if key in panel.options.offered:
+            panel.options.set_ticked(key, True)
+        elif key in win.right.options.offered:
+            win.right.options.set_ticked(key, True)
+        else:
+            missing.append(key.split(":", 1)[1])
+    win.schedule()
+    return win, missing
 
 
 @register_tool("auspex", "Armies Auspex", "One unit (with its Leader/Support) against another: expected damage, "

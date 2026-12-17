@@ -170,14 +170,16 @@ class OptimizerWindow(ToolWindow):
         col.setContentsMargins(10, 10, 10, 10)
         col.setSpacing(0)
         top = QHBoxLayout()
+        from command_center.ui.bridge_host import servitor_button
         top.addWidget(button("← Command Center", self.back))
+        top.addWidget(servitor_button(self))
         top.addStretch(1)
         col.addLayout(top)
         col.addSpacing(10)
         col.addWidget(label("Engagement Optimizer", "h2"))
         col.addWidget(label("Every ticked attacker is tested against every ticked defender: each attacker test "
                             "(in each of its phases) against each defender test, as UWUr plays them. A test uses "
-                            "all it selects together. Two swings: your units into his, and his into yours, each "
+                            "all it selects together. Two swings: your units into theirs, and theirs into yours, each "
                             "with its own tests.", "muted", wrap=True))
         col.addSpacing(8)
         row = QHBoxLayout()
@@ -252,10 +254,10 @@ class OptimizerWindow(ToolWindow):
         default = specs[THEIRS][2]
         self.swing_note.setText(
             "" if self.swing == YOURS else
-            ("Not set yet: his units attack with nothing selected (those better in melee than at shooting "
-             "charge), yours defend with nothing selected. Tick his units here and give them tests (and yours "
+            ("Not set yet: their units attack with nothing selected (those better in melee than at shooting "
+             "charge), yours defend with nothing selected. Tick their units here and give them tests (and yours "
              "defender tests) to make it yours." if default else
-             "His units attack yours with the tests you give them; your units defend with theirs."))
+             "Their units attack yours with the tests you give them; your units defend with theirs."))
         atts, defs, _ = specs[self.swing]
         t = self.plan_tree
         t.clear_rows()

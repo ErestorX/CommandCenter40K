@@ -545,6 +545,146 @@ class HolomapTest(unittest.TestCase):
         win = self.reopen()
         self.assertEqual(win.open_score_oracle().scores["attacker"].secondaries, [])
 
+    def test_zoom_and_pan(self):
+        from PySide6.QtCore import QPointF
+        m = self.win.maps[0]
+        v = m.view
+        whole = v.pixels_per_inch
+        at = v.mapFromScene(QPointF(34, 25))                               # inside the board, away from its edges
+        spot = v.mapToScene(at)
+        v.set_zoom(4.0, at)                                                # as the wheel does, around the pointer
+        self.assertAlmostEqual(v.pixels_per_inch, 4 * whole)
+        after = v.mapToScene(at)
+        self.assertAlmostEqual(after.x(), spot.x(), delta=0.2)             # the spot under the pointer stays there
+        self.assertAlmostEqual(after.y(), spot.y(), delta=0.2)
+        v.set_zoom(100)
+        self.assertAlmostEqual(v.zoom, 6.0)                                # ZOOM_MAX
+        v.set_zoom(2.0)
+        off = next(p for p in (v.mapFromScene(QPointF(x, y)) for x in range(1, 60, 2) for y in range(1, 44, 2))
+                   if v.viewport().rect().contains(p) and v.token_at(p) is None)
+        before = v.mapToScene(v.viewport().rect().center())
+        QTest.mousePress(v.viewport(), Qt.LeftButton, pos=off)             # the ground, zoomed: the board is dragged
+        QTest.mouseMove(v.viewport(), off + QPoint(40, 0))
+        QTest.mouseRelease(v.viewport(), Qt.LeftButton, pos=off + QPoint(40, 0))
+        moved = v.mapToScene(v.viewport().rect().center())
+        self.assertLess(moved.x(), before.x())                             # dragged right: what is left of it shows
+        QTest.mouseDClick(v.viewport(), Qt.LeftButton, pos=off + QPoint(40, 0))
+        self.assertEqual(v.zoom, 1.0)                                      # a double-click: the whole board again
+        self.assertAlmostEqual(v.pixels_per_inch, whole)
+
+    def test_ruler(self):
+        attackers, defenders = self.place(1)
+        m = self.win.maps[0]
+        m.move_token(attackers[0], 15, 22)
+        m.move_token(defenders[0], 40, 22)
+        a, d = m.tokens[attackers[0]], m.tokens[defenders[0]]
+        v = m.view
+        p, q = v.mapFromScene(15, 22), v.mapFromScene(40, 22)
+        QTest.mousePress(v.viewport(), Qt.LeftButton, Qt.ShiftModifier, p)     # Shift: a measure, not a drag
+        QTest.mouseMove(v.viewport(), q)
+        QTest.mouseRelease(v.viewport(), Qt.LeftButton, Qt.ShiftModifier, q)
+        self.assertEqual((a.x, a.y), (15, 22))                             # the unit pressed on didn't move
+        self.assertIsNotNone(m.ruler)
+        text = m.measure_text()
+        self.assertAlmostEqual(float(text.split('"')[0]), 25, delta=0.5)
+        edge = 25 - a.footprint.w / 2 - d.footprint.w / 2                 # centre to centre, less the two half bases
+        self.assertIn("edge to edge", text)
+        self.assertAlmostEqual(float(text.split("edge to edge ")[1].rstrip('"')), edge, delta=0.3)
+        self.assertTrue(m._ruler_items)
+        QTest.keyClick(v, Qt.Key_Escape)                                   # Esc takes it off
+        self.assertIsNone(m.ruler)
+        self.assertFalse(m._ruler_items)
+
+    def test_charge_odds(self):
+        attackers, defenders = self.place(1)
+        m = self.win.maps[0]
+        a, d = attackers[0], defenders[0]
+        m.move_token(a, 15, 22)
+        m.move_token(d, 25, 22)
+        t, o = m.tokens[a], m.tokens[d]
+        needed = m.charge_needed(t, o)
+        gap = 10 - t.footprint.w / 2 - o.footprint.w / 2                     # edge to edge, side by side
+        self.assertAlmostEqual(needed, max(0.0, gap - 2), delta=0.3)         # within engagement range: 2"
+        near, far = self.win.charge_odds(a, 3), self.win.charge_odds(a, 11)
+        self.assertGreater(near, far)                                        # UWUr's 2D6, the unit's re-rolls
+        self.assertEqual(self.win.charge_odds(a, 0), 1.0)
+        m.pick(a)
+        self.win.overlay_ticks["charge"].setChecked(True)
+        texts = [i.text for i in m._overlay_items if hasattr(i, "text") and isinstance(i.text, str)]
+        self.assertTrue(any(x.startswith("charge ") and x.endswith("%") for x in texts), texts)
+        self.win.overlay_ticks["move"].setChecked(True)                      # after its move: less to roll
+        self.assertLessEqual(m.charge_needed(t, o), needed)
+
+    def test_auspex_from_the_board(self):
+        from command_center.ui.tools.holomap.map_view import AUSPEX
+        attackers, defenders = self.place(1)
+        m = self.win.maps[0]
+        a, d = attackers[0], defenders[0]
+        m.move_token(a, 15, 22)
+        m.move_token(d, 25, 22)
+        self.assertNotIn(AUSPEX, [e.name for e in m.menu_actions(d)])        # no unit selected before: no duel
+        entries = m.menu_actions(d, other=a)
+        self.assertEqual(entries[0].name, AUSPEX)
+        duels = [e for e in entries[1:5]]
+        self.assertEqual(len(duels), 4)                                       # either attacking, either phase
+        charge = next(e for e in duels if e.name.startswith(m.tokens[a].label) and " charges " in e.name)
+        before = len(self.app.open_windows)
+        charge.do()
+        win = self.app.open_windows[-1]
+        self.addCleanup(win.close)
+        self.assertEqual(len(self.app.open_windows), before + 1)
+        self.assertEqual((type(win).__name__, win.phase), ("AuspexWindow", "fight"))
+        self.assertEqual((win.left.index, win.right.index), (int(a.split(":u")[1]), int(d.split(":u")[1])))
+        self.assertIn("attacker.charged", win.left.flags())
+
+    def test_board_controls_and_the_servitor(self):
+        win = self.win
+        self.assertIn("Shift+drag: measure", win.controls_hint.text())        # the line, always there
+        w = win.show_controls()
+        self.addCleanup(w.close)
+        text = w.text.toPlainText()
+        for part in ("Zoom", "Shift + drag", "Focus", "Ctrl+Z", "chance to charge", "Armies Auspex"):
+            self.assertIn(part, text)
+        from PySide6.QtWidgets import QPushButton
+        for window in (win, self.app.launcher):
+            self.assertIn("Ask the Servitor", [b.text() for b in window.findChildren(QPushButton)])
+
+    def test_focus_on_one_layout(self):
+        win = self.win
+        m = win.maps[1]
+        win.focus(m)
+        self.assertEqual([t.isChecked() for t in win.shown], [x is m for x in win.maps])
+        self.assertEqual(m.focus_btn.text(), "All layouts")
+        win.focus(m)                                                        # again: the layouts viewed before
+        self.assertTrue(all(t.isChecked() for t in win.shown))
+        self.assertEqual(m.focus_btn.text(), "Focus")
+
+    def test_undo_and_redo(self):
+        win = self.win
+        attackers, _ = self.place(1)
+        win.save_game()                                                     # the units put on: one step
+        m, key = win.maps[0], attackers[0]
+        m.move_token(key, 30, 22)
+        win.save_game()
+        m.move_token(key, 10, 10)
+        m.rotate(key, 45)
+        win.save_game()                                                     # a move and a turn: one more step
+        win.undo()
+        self.assertEqual((m.tokens[key].x, m.tokens[key].y, m.tokens[key].angle), (30, 22, 0))
+        win.undo()
+        self.assertNotEqual((m.tokens[key].x, m.tokens[key].y), (30, 22))  # where it was put at random
+        win.undo()
+        self.assertEqual(list(win.placed), [])                              # before the units were put on
+        win.redo()
+        win.redo()
+        win.redo()
+        t = m.tokens[key]
+        self.assertEqual(t.angle, 45)                                       # the last step again
+        win.redo()                                                          # nothing more: nothing happens
+        self.assertEqual(t.angle, 45)
+        saved = self.ctx.games.load(self.selection.attacker.path, self.selection.defender.path)
+        self.assertEqual(saved["boards"][m.layout_data["id"]][key]["angle"], 45)   # what is undone is saved
+
     def test_right_button(self):
         from PySide6.QtCore import QPoint
         attackers, _ = self.place()
@@ -628,12 +768,12 @@ class HolomapTest(unittest.TestCase):
         name = lambda key: rows[key].units[0]
         a, d1, d2 = name(attackers[0]), name(defenders[0]), name(defenders[1])
         self.ctx.army_plans.put(SavedPlan(self.selection.attacker.path.name, self.selection.defender.path.name,
-                                          [PlanEntry(a, [a], PlanTarget(d1, [d1], 0.5, 40.0), PlanTarget(d2, [d2], 0.3, 20.0))],
+                                          [PlanEntry(a, [a], PlanTarget(d1, [d1], 0.5, 40.0, 0.25), PlanTarget(d2, [d2], 0.3, 20.0))],
                                           [], {}))
         self.assertIsNotNone(win.plan)                                     # the window heard of it
         m = win.maps[0]
-        self.assertEqual(sorted(m.plan_links), sorted([(attackers[0], defenders[0], "primary"),
-                                                       (attackers[0], defenders[1], "secondary")]))
+        self.assertEqual(sorted(m.plan_links), sorted([(attackers[0], defenders[0], "primary", "50%  ·  kills 25%"),
+                                                       (attackers[0], defenders[1], "secondary", "30%")]))
         self.assertFalse(win.plan_note.isVisibleTo(win))
         win.overlay_ticks["plan"].setChecked(True)
         self.assertEqual(m._link_items, [])                                # the selected unit's only, and none is

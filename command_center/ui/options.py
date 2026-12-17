@@ -22,6 +22,9 @@ if TYPE_CHECKING:
 
 NO_CHOICE = "—"                  # a rule choice not made
 CORE_STATE = "A board state the core rules use."
+LASTS = {"attack": "for one attacking unit's attacks", "phase": "until the end of the phase",
+         "turn": "until the end of the turn", "command": "until the start of your next Command phase",
+         "battle": "until the end of the battle"}            # how long a stratagem's effect lasts (Resource.lasts)
 SCOPE = {"friendly": "helps this unit", "enemy": "hinders its opponent", "friendly/enemy": "helps this unit, "
          "hinders its opponent"}
 
@@ -251,8 +254,11 @@ class OptionsBox(QScrollArea):
         strats = opts.stratagems.get(role, [])
         if strats:
             section("Stratagems")
+            costs = {r.name: r for r in getattr(opts, "resources", {}).get(role, []) if r.kind == "stratagem"}
             for s in strats:
-                tick(f"strat:{s}", s, rules.part(s))
+                r = costs.get(s)
+                lasts = f"<i>Lasts {LASTS[r.lasts]}.</i><br>" if r is not None and r.lasts in LASTS else ""
+                tick(f"strat:{s}", f"{s} · {r.cp} CP" if r is not None else s, lasts + rules.part(s))
         if not self.offered:
             col.addWidget(label("Nothing to choose for this unit here.", "muted", wrap=True))
         col.addStretch(1)

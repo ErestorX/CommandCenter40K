@@ -106,7 +106,9 @@ class ResultsPanel(Panel):
         col.setSpacing(0)
 
         top = QHBoxLayout()
+        from command_center.ui.bridge_host import servitor_button
         top.addWidget(button("← Command Center", win.back))
+        top.addWidget(servitor_button(win))
         top.addStretch(1)
         top.addWidget(button("⇄ Swap sides", win.swap))
         col.addLayout(top)

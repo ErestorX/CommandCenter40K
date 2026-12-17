@@ -104,6 +104,28 @@ class OptimizerTest(unittest.TestCase):
         self.assertFalse(win.run_btn.isEnabled())
         self.assertEqual(left.units_tree.row(first).text(0), "")
 
+    def test_presets(self):
+        left, right = self.win.left, self.win.right
+        left._include_all(False)
+        unit = sorted(left.buildable)[0]
+        opts = self.win.unit_options("attacker", unit)
+        added = left.add_presets([unit])
+        tests = left.plan(unit).tests
+        self.assertTrue(left.plan(unit).included)
+        self.assertEqual(added, len(tests) - 1)                                  # ticking it gave it "nothing selected"
+        self.assertTrue(tests[0].empty)                                          # nothing selected, first
+        alone = [t for t in tests[1:] if len(t.flags) + len(t.rules) + len(t.stratagems) == 1]
+        self.assertEqual(len(alone), len(tests) - 1)                             # then one thing at a time
+        self.assertEqual({s for t in tests for s in t.stratagems}, set(opts.stratagems.get("attacker", [])))
+        self.assertNotIn("attacker.engaged", {f for t in tests for f in t.flags})  # the distance's, not a tick
+        self.assertTrue(all(set(t.phases) == {"shooting", "fight"} for t in tests))
+        self.assertEqual(left.add_presets([unit]), 0)                            # again: nothing new
+        right._include_all(False)
+        right.add_presets(sorted(right.buildable))                               # every defender at once
+        self.assertTrue(all(right.plan(i).included and right.plan(i).tests for i in right.buildable))
+        self.assertTrue(all(not t.flags or t.flags[0].startswith("target.")
+                            for i in right.buildable for t in right.plan(i).tests))   # the defender's own states
+
     def test_tests_are_made_of_what_uwur_offers(self):
         left, right = self.win.left, self.win.right
         self.assertIn("flag:attacker.remained_stationary", left.options.offered)
@@ -206,7 +228,7 @@ class OptimizerTest(unittest.TestCase):
         self.assertGreater(res.plan_mine.topLevelItemCount(), 0)
         self.assertGreater(res.plan_profiles.topLevelItemCount(), 0)
         self.assertIn("Your swings remove", res.plan_summary.text())
-        self.assertIn("his swings remove", res.plan_summary.text())
+        self.assertIn("their swings remove", res.plan_summary.text())
         self.assertEqual([len(res.plan.swings[sw]) for sw in ("yours", "theirs")], [2, 2])
         self.assertTrue(res.attention.text())                                # what needs attention, or that nothing does
         self.assertFalse(res.explore_bar.isVisible() or res.filter_panel.isVisible())   # the conclusions only
@@ -238,7 +260,7 @@ class OptimizerTest(unittest.TestCase):
         res.show_unit(res.plan_mine.keys()[0], swings=True)
         self.assertEqual(res.plan_tabs.currentIndex(), 0)
         self.assertIn("In your swings", res.details.toPlainText())
-        self.assertIn("His swings at it", res.details.toPlainText())
+        self.assertIn("Their swings at it", res.details.toPlainText())
         self.assertFalse(m.grab().isNull())
         saved = self.ctx.army_plans.get(self.selection.attacker.path, self.selection.defender.path)
         self.assertEqual(len(saved.entries), 2)

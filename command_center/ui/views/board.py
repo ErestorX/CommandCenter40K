@@ -11,7 +11,8 @@ from __future__ import annotations
 
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF, QTransform
-from PySide6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsView, QSizePolicy, QStackedWidget, QVBoxLayout)
+from PySide6.QtWidgets import (QGraphicsItem, QGraphicsScene, QGraphicsView, QHBoxLayout, QSizePolicy, QStackedWidget,
+                               QVBoxLayout)
 
 from command_center.deploy.placement import BOARD_H, BOARD_W
 from command_center.deploy.territory import territory_line
@@ -107,6 +108,10 @@ class BoardView(QGraphicsView):
 
     def resizeEvent(self, event):
         super().resizeEvent(event)
+        self.fit()
+
+    def fit(self):
+        """The whole scene in view, as large as the room allows."""
         self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
         self.scaled.emit()
 
@@ -124,7 +129,11 @@ class LayoutMap(Panel):
         col.setContentsMargins(6, 6, 6, 6)
         col.setSpacing(0)
         self.title = label("", "h2")
-        col.addWidget(self.title)
+        self.title_row = QHBoxLayout()                              # the title, and what a map puts beside it
+        self.title_row.setSpacing(6)
+        self.title_row.addWidget(self.title)
+        self.title_row.addStretch(1)
+        col.addLayout(self.title_row)
         self.sub = label("", "muted")
         col.addWidget(self.sub)
         col.addSpacing(4)

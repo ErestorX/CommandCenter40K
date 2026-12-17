@@ -107,7 +107,10 @@ class ArmyPanel(Panel):
             col.addLayout(wh)
             self.weapons_tree = Table([("on", "✓"), ("n", "#"), ("w", "Weapon"), ("r", "Range"), ("a", "A"),
                                        ("sk", "Skill"), ("s", "S"), ("ap", "AP"), ("d", "D"), ("kw", "Abilities")],
-                                      [24, 28, -130, 44, 38, 38, 30, 32, 44, -110], rows=4)
+                                      [24, 28, -130, 44, 46, 38, 30, 32, 50, -110], rows=4)      # dice: "D6+3" whole
+            self.weapons_tree.headerItem().setToolTip(1, "How many models carry it")
+            self.weapons_tree.headerItem().setToolTip(0, "Fired (click a row to fire it or not; drag rows to change "
+                                                         "the firing order)")
             self.weapons_tree.itemClicked.connect(lambda item, _col: self._toggle_weapon(item))
             self.weapons_tree.allow_reorder()
             self.weapons_tree.reordered.connect(self._weapons_reordered)
@@ -457,8 +460,11 @@ class ArmyPanel(Panel):
             tips = [t for t in (hunter_hint(w), alternatives_hint(w)) if t]
             if engaged and not w.close_quarters:
                 tips.append("Engaged: only MONSTER and VEHICLE models shoot it (-1 to hit)")
+            if not on:
+                tips.append(off_reason(w, engaged))
             if tips:
-                item.setToolTip(2, "\n".join(tips))
+                for column in (0, 2):
+                    item.setToolTip(column, "\n".join(tips))
         if not t.keys():
             t.add_row(("", "", "No weapons for this phase", "", "", "", "", "", "", ""))
 
@@ -520,6 +526,16 @@ class ArmyPanel(Panel):
                                                              if n not in {w.name for w in self.choices}]
         self._show_weapons()
         self.win.schedule()
+
+
+def off_reason(choice, engaged: bool) -> str:
+    """Why a weapon's row isn't fired, in a line."""
+    if len(choice.choices()) > 1:
+        return "Not fired: another of its profiles fires (one at a time). Click to fire this one instead."
+    if choice.close_quarters and not engaged and not choice.melee:
+        return ("Not fired: a [CLOSE-QUARTERS] weapon, off while the unit has other ranged weapons (each model "
+                "shoots one type, 24.07). Click to fire it: its type is then fired by every model.")
+    return "Not fired. Click to fire it."
 
 
 def model_label(name: str) -> str:

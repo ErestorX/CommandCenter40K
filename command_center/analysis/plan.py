@@ -102,6 +102,25 @@ def baseline_package(role: str) -> TestPackage:
     return TestPackage(phases=list(PHASES) if role == ATTACKER else [])
 
 
+HIDDEN_FLAGS = {"attacker.engaged"}         # set by the distance (Engagement), never a test's own tick
+
+
+def preset_tests(opts, role: str) -> list[TestPackage]:
+    """The Engagement Optimizer's presets for a unit, from what UWUr offers it (uwur SituationOptions, both
+    phases merged): nothing selected, then each board state, optional rule and stratagem of its side alone.
+    A test keeps, in each phase, only what that phase offers: an attacker's run in both. Rule choices are
+    left out: each would need its options picked."""
+    if opts is None:
+        return [baseline_package(role)]
+    phases = list(PHASES) if role == ATTACKER else []
+    flags = [f for f, tested in opts.flags.items() if f not in HIDDEN_FLAGS and offers_flag(role, f, tested)]
+    out = [baseline_package(role)]
+    out += [TestPackage(flags=[f], phases=phases) for f in flags]
+    out += [TestPackage(rules=[r], phases=phases) for r in opts.optional.get(role, [])]
+    out += [TestPackage(stratagems=[s], phases=phases) for s in opts.stratagems.get(role, [])]
+    return out
+
+
 @dataclass
 class UnitPlan:
     included: bool = False

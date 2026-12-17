@@ -63,7 +63,9 @@ class SidePanel(Panel):
         col.setContentsMargins(10, 10, 10, 10)
         col.setSpacing(0)
         top = QHBoxLayout()
+        from command_center.ui.bridge_host import servitor_button
         top.addWidget(button("← Command Center", win.back))
+        top.addWidget(servitor_button(win))
         top.addStretch(1)
         top.addWidget(button("Score Oracle", win.open_score_oracle))
         col.addLayout(top)

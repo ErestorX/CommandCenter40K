@@ -34,6 +34,7 @@ class PlanTarget:
     units: list[str]              # its units
     frac_wounds: float            # expected share of its wounds removed by the attacker
     pts_per_100: float            # points removed per 100 attacker points
+    p_destroyed: float = 0.0      # the chance the attacker destroys it (plans saved before it: 0)
 
 
 @dataclass

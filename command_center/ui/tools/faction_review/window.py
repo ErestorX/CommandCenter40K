@@ -83,7 +83,9 @@ class FactionReviewWindow(ToolWindow):
 
         bar = QHBoxLayout()
         bar.setSpacing(8)
+        from command_center.ui.bridge_host import servitor_button
         bar.addWidget(button("Command Center", self.back))
+        bar.addWidget(servitor_button(self))
         bar.addSpacing(12)
         bar.addWidget(label("Faction"))
         self.family_box = Combo()

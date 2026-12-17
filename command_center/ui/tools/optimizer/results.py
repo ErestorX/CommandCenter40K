@@ -6,6 +6,7 @@ The army plan (analysis/planner.py) is made on a thread of its own when the wind
 "Make the plan". Both swings' tests are here: the Matrix shows one swing at a time (Swing)."""
 from __future__ import annotations
 
+import time
 from dataclasses import replace
 from html import escape
 from typing import TYPE_CHECKING
@@ -37,19 +38,22 @@ PHASE_COLOR = {"Shooting": SLOTS[0], "Fight": SLOTS[1]}
 LEGEND = [("Shooting", SLOTS[0]), ("Fight", SLOTS[1])]
 MIXED = INK_3
 PLAN, MATRIX = range(2)     # the tabs, in their order
-SWINGS = {YOURS: "Your swing", THEIRS: "His swing"}
+SWINGS = {YOURS: "Your swing", THEIRS: "Their swing"}
 ATTENTION = ("Unanswered", "Under-answered", "Buff-dependent", "Fragile", "Overcommitted")   # the worst first
-PLAN_HELP = ("Each side swings twice: your units at his, then at what that left of them; his units at yours, as if "
+PLAN_HELP = ("Each side swings twice: your units at theirs, then at what that left of them; their units at yours, as if "
              "you had never struck first, then at what that left. A 2nd swing counts for two thirds of the 1st. In "
              "a swing each unit gets a target to shoot and one to charge; the attacker's offensive stratagems go "
              "where they change the most, within its CP (3, and 1 more for the 2nd swing), each at most twice in a "
              "swing and three times in both, as much as can be spent going into the 1st swing; every enemy unit is targeted first if there are the units for it, then "
-             "the value removed counts. The defender answers with his defensive stratagems, within his CP (the "
+             "the value removed counts. The defender answers with their defensive stratagems, within their CP (the "
              "same). Charges and cover count by their likelihood; UWUr plays each swing, damage carried over.")
-SWING_BUTTONS = [(YOURS, "Your swings"), (THEIRS, "His swings")]
+SWING_BUTTONS = [(YOURS, "Your swings"), (THEIRS, "Their swings")]
 STATUS_TIP = ("Unanswered: none of your units does much to it, even buffed · Under-answered: your swings don't "
               "deal with it · Buff-dependent: dealt with only with stratagems · Fragile: only one of your units can "
               "deal with it · Overcommitted: little value, much sent at it · Answered")
+VALUE_TIP = ("A unit's value: what it is worth in this game, from what it can remove of the other army and its points "
+             "(the Settings' slider weighs the two). Each army's values add up to its points, so a share of the "
+             "value is a share of the army.")
 FILTERS_WIDTH = 290         # the filters' panel, to begin with: its edge can be dragged
 
 
@@ -98,7 +102,9 @@ class ResultsWindow(QWidget):
         self.all_records = records                  # with the variants the plan needs (TestRecord.implicit)
         self.inputs = inputs
         self.ctx = parent.ctx
+        self.made_at = time.time()                      # when its tests were run
         self.plan = None
+        self.plan_at = 0.0
         self._planning = self._closing = False
         self.selection = selection
         self.splits = {role: to_json(c) for role, c in (splits or {}).items() if c}
@@ -268,6 +274,8 @@ class ResultsWindow(QWidget):
         how = label("How it works", "muted")
         how.setToolTip(PLAN_HELP)
         head.addWidget(how, 0, Qt.AlignVCenter)
+        from command_center.ui.bridge_host import servitor_button
+        head.addWidget(servitor_button(self), 0, Qt.AlignVCenter)
         self.settings_btn = button("Settings", self._toggle_settings)
         self.settings_btn.setCheckable(True)
         head.addWidget(self.settings_btn, 0, Qt.AlignVCenter)
@@ -339,7 +347,7 @@ class ResultsWindow(QWidget):
             ("best", "Alone, at best", "The most value it removes alone, on its best target"),
             ("regret", "Regret", "Alone at best, less what it does in the plan: sent to cover a gap"),
             ("edge", "Edge", "On its main target: how much more it does than your next best unit"),
-            ("lost", "His swings", "What his two swings remove of it, and the chance they destroy it")],
+            ("lost", "Their swings", "What their two swings remove of it, and the chance they destroy it")],
             [-240, 46, 56, 96, 110, 70, 70, 110])
         self.plan_tabs.addTab(self.plan_mine, "Your units")
         self.plan_profiles = table([("profile", "Profile"), ("units", "Units"),
@@ -486,6 +494,7 @@ class ResultsWindow(QWidget):
                 self.plan_status.setText(f"The plan failed: {error}")
             return
         self.plan = plan
+        self.plan_at = time.time()                      # when it was made (the Servitor's bridge says so)
         self.settings = plan.settings
         self.plan_status.setText("Some sequences failed (estimated instead): " + "; ".join(plan.errors[:3])
                                  if plan.errors else "")
@@ -502,9 +511,15 @@ class ResultsWindow(QWidget):
         self._mine = {a["unit"]: a for a in y["attackers"]}         # yours, as its attackers
         self._mine_hit = {u["unit"]: u for u in t["targets"]}       # yours, as his swing's targets
         self._his_att = {a["unit"]: a for a in t["attackers"]}
-        self.plan_summary.setText(
-            f"Your swings remove {y['removed']:.0f} of their value · his swings remove {t['removed']:.0f} of yours")
         pct = lambda v: f"{v:.0%}"                      # noqa: E731
+
+        def share(removed: float, targets: list[dict]) -> str:
+            whole = sum(u["value"] for u in targets)
+            return f"{pct(removed / whole)} of " if whole else ""
+        self.plan_summary.setText(
+            f"Your swings remove {share(y['removed'], y['targets'])}their army ({y['removed']:.0f} value) · "
+            f"their swings remove {share(t['removed'], t['targets'])}yours ({t['removed']:.0f})")
+        self.plan_summary.setToolTip(VALUE_TIP)
         lines = []
         attention = sorted((u for u in y["targets"] if u["status"] in ATTENTION),
                            key=lambda u: (ATTENTION.index(u["status"]), -u["value"]))
@@ -520,7 +535,7 @@ class ResultsWindow(QWidget):
             items = [f'<a href="mine:{escape(u["unit"])}" style="color:{C["accent"]}">{escape(u["unit"])}</a> '
                      f'<span style="color:{C["muted"]}">destroyed {pct(u["p"])}</span>' for u in risk[:6]]
             more = f" and {len(risk) - 6} more" if len(risk) > 6 else ""
-            lines.append("<b>Your units at risk in his swings:</b> " + " · ".join(items) + more)
+            lines.append("<b>Your units at risk in their swings:</b> " + " · ".join(items) + more)
         gaps = [p for p in y["profiles"] if p["gap"]]
         if gaps:
             lines.append("<b>Your army struggles against:</b> " + " · ".join(
@@ -566,7 +581,7 @@ class ResultsWindow(QWidget):
         rep = self.plan.report[swing]
         parts = rep["swings"]
         yours = swing == YOURS
-        who, other = ("You spend", "he answers with") if yours else ("He spends", "you answer with")
+        who, other = ("You spend", "they answer with") if yours else ("They spend", "you answer with")
         captions = []
         for k, part in enumerate(parts):
             bought = [x for a in part["attacks"] for x in a["strats"]]
@@ -576,7 +591,7 @@ class ResultsWindow(QWidget):
                             + (f" ({', '.join(answered)})" if answered else ""))
         caption = " · ".join(captions) + f" · the 2nd at what the 1st left, counting for {self.plan.settings.second:.0%}"
         if not yours and self.inputs and self.inputs.theirs_default:
-            caption += " · his swings aren't set: his units with nothing selected, those better in melee charging"
+            caption += " · their swings aren't set: their units with nothing selected, those better in melee charging"
         self.swing_caption.setText(caption)
         acting = {a["attacker"] for part in parts for a in part["attacks"]}
         answers: dict[str, list[str]] = {}
@@ -631,7 +646,7 @@ class ResultsWindow(QWidget):
         self.details.setHtml(
             "<h3>Reading the plan</h3>"
             "<p>Your units on the left, theirs on the right. In your swings the arrows go from yours to theirs, in "
-            f'his swings the other way: <span style="color:{SLOTS[0]}">blue</span> to shoot, '
+            f'their swings the other way: <span style="color:{SLOTS[0]}">blue</span> to shoot, '
             f'<span style="color:{SLOTS[1]}">orange</span> to charge, solid in the 1st swing, dashed in the 2nd, '
             "wider for what it does alone. Stratagems bought are written on them.</p>"
             "<p>Each unit hit has a bar: what is expected to be left of it (light), what the 2nd swing removes "
@@ -705,7 +720,7 @@ class ResultsWindow(QWidget):
             ans = u.get("answerers") or []
             h.append(f"<li>Your units dealing with it alone: {escape(', '.join(ans)) if ans else 'none'}</li></ul>")
             theirs = own_attacks(THEIRS, name)
-            h.append("<h4>In his swings</h4>")
+            h.append("<h4>In their swings</h4>")
             h += theirs or ["<p>Nothing worth its while.</p>"]
             a = self._his_att.get(name)
             if a and not a.get("charges", True):
@@ -725,7 +740,7 @@ class ResultsWindow(QWidget):
                          + "</li>")
             if m["edge"] is not None:
                 h.append(f"<li>On its main target, against your next best unit: {m['edge']:+.0%}</li>")
-            h.append("</ul><h4>His swings at it</h4>")
+            h.append("</ul><h4>Their swings at it</h4>")
             h += attacks_on(THEIRS, name)
         self.details.setHtml("".join(h))
 
@@ -743,9 +758,9 @@ class ResultsWindow(QWidget):
             targeted |= set(names)
 
             def target(d):
-                share, _ = sw.targets[d].outcome([o.dist(()) for o in opts if o.target == d])
+                share, p = sw.targets[d].outcome([o.dist(()) for o in opts if o.target == d])
                 return PlanTarget(d, units_of(d), round(share, 4),
-                                  round(share * def_pts.get(d, 0) * 100 / max(1, att_pts.get(u, 0)), 2))
+                                  round(share * def_pts.get(d, 0) * 100 / max(1, att_pts.get(u, 0)), 2), round(p, 4))
             entries.append(PlanEntry(u, units_of(u), *[target(d) for d in names], *[None] * (2 - len(names))))
         self.plans.put(SavedPlan(
             self.selection.attacker.path.name, self.selection.defender.path.name, entries,

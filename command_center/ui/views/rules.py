@@ -7,7 +7,7 @@ import re
 from html import escape
 
 from command_center.config import ATTRIBUTION_SHORT
-from command_center.rules_text import ability_label, text_html
+from command_center.rules_text import ability_label, simulation_note, text_html
 from command_center.ui.richtext import CARD, RichTextView, RichTextWindow, banner_html, bar_html, box_html, grid
 from command_center.ui.theme import C
 
@@ -28,7 +28,7 @@ def _card(st) -> dict:
                                                         ("RESTRICTIONS", st.restrictions)) if v)
     turn = {"your": "Your turn", "opponent": "Opponent's turn"}.get(st.turn, "Either player's turn")
     return {"name": st.name, "cp_cost": st.cp, "type": st.category,
-            "description": when + text_html(st.text) + (f"<i>{FIDELITY[st.fidelity]}</i>" if st.fidelity in FIDELITY else ""),
+            "description": when + text_html(st.text) + (f"<i>{escape(note)}</i>" if (note := simulation_note(st)) else ""),
             "turn": turn, "phase": ", ".join(p.title() for p in st.phases)}
 
 

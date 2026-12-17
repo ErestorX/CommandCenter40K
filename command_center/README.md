@@ -112,13 +112,13 @@ separate files.
 ## Layout
 
 ```
-main.py                   start the app
+main.py                   start the app (--bridge-only: the Servitor's bridge alone, without windows)
 run_app.bat               start the app with .venv, errors -> run_log.txt
 command_center/
   config.py               paths (project, data, lists), edition, attribution
   release.py              the packaged app's own updates: latest release, download, install script
   context.py              AppContext: UWUr's engines, missions, saved work and settings shared by every window
-  cli.py, __main__.py     python -m command_center  ui | fetch
+  cli.py, __main__.py     python -m command_center  ui | fetch | bridge
   util.py                 text helpers (norm, words, clean_glyphs)
   rules_text.py           UWUr's names and texts as the windows show them (flags, abilities, rules as HTML)
   data/
@@ -146,6 +146,11 @@ command_center/
     games.py              a game under way, saved per pair of lists: user_data/games/
     territory.py          the line between the two players' territories (the halves holding their zones)
     sight.py              line of sight by ray casting (dense terrain, ruin edges, board edges)
+  bridge/                 the Servitor's bridge: HTTP on 127.0.0.1 for its MCP server (no UI)
+    discovery.py          the per-user file saying where the bridge is and how to start it headless
+    server.py             the server: token, Host / Origin guard, errors, routes
+    provider.py           what each endpoint answers: lists, context, Auspex, Optimizer, Holomap, Cogitator, meta
+    headless.py           the bridge without windows (--bridge-only), until idle
   meta/                   meta analysis of a faction's tournament lists (no UI)
     lists.py              EventList (detachments, disposition, units, record); MetaStore: the lists pasted before
                           the database (user_data/meta/<view>.json)
@@ -173,6 +178,7 @@ command_center/
     screen.py             window sizes: main windows fill the screen and stay so (fill_screen), the
                           floating ones opened from them are as tall as it (screen_height)
     updater.py            the data check at start-up (once a day), in a window of its own
+    bridge_host.py        the bridge in the running app: started and stopped with it, the windows read on their thread
     appupdate.py          the packaged app's update at start-up: the offer, the download window
     launcher.py           choose attacker/defender lists, then a tool (list-free tools: apart, on the left);
                           add a list, delete one of the user's own (the demonstration lists are apart, and stay)
@@ -654,6 +660,51 @@ later one:
 What is only a way of looking at the board is not kept: table-setup measurements, the
 selected unit and its options (movement, distances, targets, line of sight). A unit that
 is no longer in its list is left out; a file that can't be read is no game.
+
+Looking around (`map_view.UnitView`): the wheel zooms around the pointer (`zoom`, 1 to `ZOOM_MAX`, the board
+fitted to its room times it, `set_zoom`); the middle button, or the left one on the ground while zoomed,
+drags the board; a double-click on the ground fits it again. **Shift + drag** measures (`UnitMap.ruler`,
+`measure_text`): the length, and edge to edge between two units' bases (`distance_to_region`); the next click
+or Esc takes it off. A board's **Focus** shows it alone (the layouts viewed before come back on a second
+press: `HolomapWindow.focus`). **Ctrl+Z / Ctrl+Y** (`undo`, `redo`) go through the boards' states
+(`board_state`: the layouts viewed, the units placed, each map's `units_state`), one step per burst of changes
+(the same 400 ms as the save), at most `UNDO_STEPS`; what is undone is saved. With Charge on, every enemy unit on the board
+shows the selected unit's chance to charge it (`UnitMap.charge_needed`: the gap edge to edge less the 2"
+engagement range, less its Move with the Movement ring on; `HolomapWindow.charge_odds`: UWUr's
+`Engine.charge`, its modifiers and re-rolls, cached to the quarter inch). The plan's arrows carry its odds
+(`PlanTarget.frac_wounds`, `p_destroyed`).
+
+## The Servitor's bridge
+
+The Servitor (WarhammerServitor's MCP server, which the user runs from Claude Code or Claude Desktop) reads
+the app and asks it to act through a local HTTP API; the contract, API 1, is WarhammerServitor's
+`docs/command-center-bridge.md`. The app serves it (`command_center/bridge/`, no Qt), on 127.0.0.1 and a
+free port, from a thread of its own (`server.BridgeServer`):
+
+- **Discovery** (`discovery.py`): `%LOCALAPPDATA%\CommandCenter40K\servitor_bridge.json` (macOS:
+  `~/Library/Application Support/CommandCenter40K/`; elsewhere `$XDG_STATE_HOME`), with the API version,
+  the app's, `user_data`, `live` ({port, token, pid, mode, started_at}, null once stopped) and `headless`
+  (the command starting the bridge without windows). `$CC40K_BRIDGE_FILE` names another file (the tests').
+- **Security:** a bearer token, new at every start; a Host that isn't 127.0.0.1 / localhost, or any Origin
+  header, is refused (403): no browser gets in.
+- **Answers** (`provider.Provider`): JSON, with `as_of`, `source` and `saved` (read from saved work rather
+  than a live window); errors as `{error: {code, message, names}}` (`names`: what there is, on a 404). A list
+  is named by its stem in the lists folder, else its absolute path; a unit by its index in the list.
+  Nothing is computed for a request that the app hasn't computed: a duel or a plan is read as shown.
+- **Live** (`ui/bridge_host.py`): the app starts its bridge in `ui.app.main` (and stops a headless one); what
+  the windows show is read on their thread (`MainThread.run`: a blocking queued call), from the window the
+  user last had the focus in (they are in Claude when they ask): the context (`describe`), the Auspex's
+  duel on show (`AuspexWindow.last_duel`), the Optimizer's results and plan (`ResultsWindow.made_at`,
+  `plan_at`), the Holomap's boards and, between units, distance, sight, cover, engagement and ranges.
+- **Actions** (`actions.py`, POST `/v1/actions/<kind>` → 202 `{id, status: pending}`, then GET
+  `/v1/actions/<id>`): `open_auspex`, `show_in_faction_review`, `add_optimizer_test` (into the open Optimizer's
+  store, else the saved test plans), `place_unit`. The provider checks a request (`_check_<kind>`: lists,
+  units, names) and says in a sentence what it will do; the app shows that in a small window above the others
+  (`bridge_host.ActionPrompt`, not modal), and does it (`_do_<kind>`) only if the user accepts: done or
+  failed, with a message; declined, or expired after two minutes. Headless, every action is `not_live`.
+- **Headless** (`headless.py`, `python main.py --bridge-only`, the packaged app with `--bridge-only`): the
+  saved work (lists, test plans, army plans, games, Estimates) and the meta, until 10 minutes without a
+  request, or until the app starts; what only a window knows is `409 not_live`.
 
 ## Adding a new window (tool)
 

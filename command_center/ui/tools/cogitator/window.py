@@ -81,9 +81,11 @@ class CogitatorWindow(ToolWindow):
         body.setSpacing(8)
         top = QHBoxLayout()
         top.setSpacing(12)
+        from command_center.ui.bridge_host import servitor_button
         top.addWidget(button("← Command Center", self.back))
         top.addWidget(label("Disposition Cogitator", "h1"))
         top.addStretch(1)
+        top.addWidget(servitor_button(self))
         body.addLayout(top)
         split = QHBoxLayout()
         split.setSpacing(8)

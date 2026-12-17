@@ -93,6 +93,32 @@ def text_html(text: str) -> str:
 
 
 FIDELITY_NOTE = {"partial": "Simulated in part", "none": "Not simulated"}
+# what a rule does outside attacks, as UWUr encodes it (its Action modifiers' kinds: uwur.effects.ACTIONS), in words
+ACTIONS = {"move": "movement", "charge": "charges", "reserves": "reserves and arriving", "transport": "transports",
+           "shoot": "shooting out of turn", "fight": "fighting out of turn", "mortal_wounds": "mortal wounds",
+           "heal": "healing and returning models", "battle_shock": "Battle-shock", "objective": "objective control",
+           "cp": "Command points", "visibility": "visibility", "cannot": "restrictions", "deploy": "deployment",
+           "roll": "a roll", "rule": "a rule outside attacks", "other": "something the engine has no kind for"}
+
+
+def actions_of(rule) -> list[str]:
+    """What a rule does outside attacks, in words, in the order it is encoded (UWUr's Action modifiers:
+    `rule.effects[i].modifiers`, each `.action` a kind)."""
+    kinds = dict.fromkeys(m.action for e in getattr(rule, "effects", None) or ()
+                          for m in getattr(e, "modifiers", None) or () if getattr(m, "action", None))
+    return [ACTIONS.get(k, k.replace("_", " ")) for k in kinds]
+
+
+def simulation_note(rule) -> str:
+    """How far the simulation applies a rule, and what else it does: "Not simulated (it acts on: healing and
+    returning models)"; "" for a rule simulated in full that does nothing else."""
+    note, acts = FIDELITY_NOTE.get(getattr(rule, "fidelity", "full"), ""), actions_of(rule)
+    if acts:
+        what = "it acts on: " + ", ".join(acts)
+        return f"{note} ({what})" if note else f"Simulated in full; outside attacks {what}"
+    return note
+
+
 TIP_CHARS = 900                 # a rule's text in a tooltip, at most (the rules windows have it all)
 
 
@@ -114,9 +140,9 @@ def rule_tooltip(rule, source: str = "") -> str:
         text = text[:TIP_CHARS].rsplit(" ", 1)[0] + " …"
     if text:
         parts.append(text_html(text))
-    note = FIDELITY_NOTE.get(getattr(rule, "fidelity", "full"))
+    note = simulation_note(rule)
     if note:
-        parts.append(f"<i>{note}.</i>")
+        parts.append(f"<i>{escape(note)}.</i>")
     return "<br>".join(parts)
 
 

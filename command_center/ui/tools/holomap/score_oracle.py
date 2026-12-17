@@ -91,6 +91,8 @@ class ScoreOracle(QWidget):
         g.addWidget(label(date.today().strftime("%B %d, %Y"), "muted"), 0, 0)
         imp = QHBoxLayout()                                 # the Cogitator's Estimate of this game, on demand
         imp.setSpacing(6)
+        from command_center.ui.bridge_host import servitor_button
+        imp.addWidget(servitor_button(self))
         imp.addStretch(1)
         self.import_note = label("", "muted")
         imp.addWidget(self.import_note)

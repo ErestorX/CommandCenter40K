@@ -49,7 +49,7 @@ import re
 from dataclasses import dataclass
 from typing import Callable, NamedTuple
 
-from PySide6.QtCore import QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPainterPath, QPen, QPolygonF
 from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsPolygonItem, QGraphicsRectItem, QMenu,
                                QSizePolicy, QVBoxLayout, QWidget, QWidgetAction)
@@ -57,21 +57,22 @@ from PySide6.QtWidgets import (QGraphicsItem, QGraphicsPathItem, QGraphicsPolygo
 from command_center.deploy import Footprint
 from command_center.deploy.bases import FORMATIONS, SPACED, TUBE, Base, remaining_bases, unit_footprint
 from command_center.deploy.movement import rings
-from command_center.deploy.objectives import distance_to_region, objective_regions
-from command_center.deploy.placement import clamp, extent, offset_outline, outline, overlaps, random_spot
+from command_center.deploy.objectives import distance_to_region, objective_regions, overlap
+from command_center.deploy.placement import clamp, extent, inside, offset_outline, outline, overlaps, random_spot
 from command_center.deploy.sight import (DRAFT_DIRECTIONS, DRAFT_ORIGINS, GO_TO_GROUND_RANGE, HIDDEN_RANGE, Obstacles,
                                          cast, fans, reaching_fans, sees)
 from command_center.ui.theme import C, font_family
 from command_center.ui.views.board import (AREA_FILL, AREA_LINE, BOARD_H, BOARD_INK, BOARD_W, FEATURE_FILL, NO_PEN,
                                            OBJ_FILL, ZONE_FILL, ZONE_INK, BoardView, LayoutMap, PixelText, line_pen,
                                            polygon)
-from command_center.ui.widgets import label
+from command_center.ui.widgets import button, label
 
 TOKEN = {"attacker": ("#c9474b", "#6b1417"), "defender": ("#3d73b3", "#12304f")}   # fill, outline
 TOKEN_OPACITY = 0.5               # terrain stays visible underneath
 SELECTED = "#e0a800"
 # the turns a unit's menu offers, under its "Rotate" heading: degrees clockwise, and how each is written
 ROTATE = "Rotate"
+AUSPEX = "Armies Auspex"          # the heading of the duels a unit's menu opens (with the unit selected before)
 FORMATION = "Formation"           # the heading of the formations (command_center.deploy.bases.FORMATIONS) in that menu
 # and of the unit's models
 UNIT, LOSE_MODEL, ADD_MODEL, FULL_STRENGTH, DESTROYED = "Unit", "-1 Model", "+1 Model", "Full strength", "Destroyed"
@@ -93,7 +94,13 @@ OVERLAYS = ("move", "advance", "charge", "objectives", "plan", "plan2", "planall
 LABEL_SIZES = (10, 9, 8, 7, 6)    # points: the sizes a unit's name is tried at inside its base, the largest first
 LABEL_MARGIN = 2                  # pixels kept clear between the name and the base's edge
 ELLIPSIS = "…"
-Z_OVERLAY, Z_LINK, Z_TOKEN, Z_CHOSEN = 5, 6, 10, 20       # what is drawn over what
+Z_OVERLAY, Z_LINK, Z_TOKEN, Z_CHOSEN, Z_RULER = 5, 6, 10, 20, 30      # what is drawn over what
+ZOOM_STEP = 1.25                  # a notch of the mouse wheel
+ZOOM_MAX = 6.0                    # times the board as large as its room
+RULER_INK = "#1d1c1a"
+ENGAGEMENT_RANGE = 2.0            # inches: a charge ends within it of its target
+CHARGE_INK = RING_INK[2]          # the charge ring's
+FOCUS_TIP = "This layout alone, as large as the window allows (again: the layouts viewed before)"
 
 # the space under the board for units that are not on it, in board inches (y goes up: it is below 0)
 RESERVES = "Reserves and Transports"
@@ -351,20 +358,107 @@ class ArrowHead(QGraphicsPolygonItem):
 
 
 class UnitView(BoardView):
-    """The board's view, with what the right button does: `menu_asked` with the unit it was clicked on
-    and where on the screen, `right_clicked` when it was clicked on none."""
+    """The board's view, with what the mouse does besides moving units:
+    - the right button: `menu_asked` with the unit it was clicked on and where on the screen,
+      `right_clicked` when it was clicked on none;
+    - the wheel zooms around the pointer (`zoom`: 1 is the whole board, up to ZOOM_MAX); the middle button,
+      or the left one on the ground while zoomed, drags the board; a double-click on the ground shows it whole;
+    - Shift + the left button measures: `ruler` with where the measure starts and where it is (None, None:
+      no measure); the next click or Esc takes it off."""
 
     right_clicked = Signal()
     menu_asked = Signal(str, object)
+    ruler = Signal(object, object)
+
+    def __init__(self):
+        super().__init__()
+        self.zoom = 1.0
+        self._pan: QPoint | None = None             # where a drag of the board was last
+        self._measure_from: QPointF | None = None   # where a measure being made starts
 
     def token_at(self, pos) -> str | None:
         return next((item.token.key for item in self.items(pos) if isinstance(item, TokenItem)), None)
 
+    def fit(self):
+        """The board as large as the room allows, times the zoom, around the same spot."""
+        centre = self.mapToScene(self.viewport().rect().center())
+        self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+        if self.zoom > 1:
+            self.scale(self.zoom, self.zoom)
+            self.centerOn(centre)
+        self.scaled.emit()
+
+    def set_zoom(self, zoom: float, at: QPoint | None = None):
+        """Zoom to `zoom` (1: the whole board), keeping the spot under `at` (a point of the view) where it is."""
+        zoom = min(ZOOM_MAX, max(1.0, zoom))
+        if abs(zoom - self.zoom) < 1e-9:
+            return
+        at = at if at is not None else self.viewport().rect().center()
+        before = self.mapToScene(at)
+        self.scale(zoom / self.zoom, zoom / self.zoom)
+        self.zoom = zoom
+        if zoom == 1.0:
+            self.fitInView(self.sceneRect(), Qt.KeepAspectRatio)
+        else:
+            centre = self.mapToScene(self.viewport().rect().center())
+            self.centerOn(centre - (self.mapToScene(at) - before))
+        self.scaled.emit()
+
+    def wheelEvent(self, event):
+        notches = event.angleDelta().y() / 120
+        if notches:
+            self.set_zoom(self.zoom * ZOOM_STEP ** notches, event.position().toPoint())
+
     def mousePressEvent(self, event):
+        pos = event.position().toPoint()
+        left = event.button() == Qt.LeftButton
+        if left and event.modifiers() & Qt.ShiftModifier:
+            self._measure_from = self.mapToScene(pos)
+            self.ruler.emit(self._measure_from, self._measure_from)
+            return
+        if event.button() != Qt.RightButton:
+            self.ruler.emit(None, None)
+        if event.button() == Qt.MiddleButton or (left and self.zoom > 1 and self.token_at(pos) is None):
+            self._pan = pos
+            self.viewport().setCursor(Qt.ClosedHandCursor)
+            return
         if event.button() != Qt.RightButton:
             super().mousePressEvent(event)
-        elif self.token_at(event.position().toPoint()) is None:
+        elif self.token_at(pos) is None:
             self.right_clicked.emit()
+
+    def mouseMoveEvent(self, event):
+        pos = event.position().toPoint()
+        if self._measure_from is not None:
+            self.ruler.emit(self._measure_from, self.mapToScene(pos))
+        elif self._pan is not None:
+            dx, dy = pos.x() - self._pan.x(), pos.y() - self._pan.y()
+            self._pan = pos
+            self.horizontalScrollBar().setValue(self.horizontalScrollBar().value() - dx)
+            self.verticalScrollBar().setValue(self.verticalScrollBar().value() - dy)
+        else:
+            super().mouseMoveEvent(event)
+
+    def mouseReleaseEvent(self, event):
+        if self._measure_from is not None:
+            self._measure_from = None                   # the measure stays, until the next click
+        elif self._pan is not None:
+            self._pan = None
+            self.viewport().unsetCursor()
+        else:
+            super().mouseReleaseEvent(event)
+
+    def mouseDoubleClickEvent(self, event):
+        if self.token_at(event.position().toPoint()) is None:
+            self.set_zoom(1.0)
+        else:
+            super().mouseDoubleClickEvent(event)
+
+    def keyPressEvent(self, event):
+        if event.key() == Qt.Key_Escape:
+            self.ruler.emit(None, None)
+        else:
+            super().keyPressEvent(event)
 
     def contextMenuEvent(self, event):
         key = self.token_at(event.pos())
@@ -388,7 +482,7 @@ class UnitMap(LayoutMap):
         self.overlays: dict[str, bool] = {name: False for name in OVERLAYS}
         self.regions: list[dict] = []                               # objectives as terrain, per layout
         self.obstacles: Obstacles | None = None                    # what blocks line of sight, per layout
-        self.plan_links: list[tuple[str, str, str]] = []           # (attacker key, target key, rank)
+        self.plan_links: list[tuple[str, str, str, str]] = []      # (attacker key, target key, rank, odds)
         self.seen: set[str] = set()                                 # the enemy units the selected one's line of sight gets to
         self._overlay_items: list[QGraphicsItem] = []
         self._link_items: list[QGraphicsItem] = []
@@ -396,6 +490,14 @@ class UnitMap(LayoutMap):
         self._overlay_timer.setSingleShot(True)
         self._overlay_timer.timeout.connect(lambda: self._redraw_overlays(draft=True))
         self._draft = False                                         # the overlays shown were drawn for a unit on the move
+        self._ruler_items: list[QGraphicsItem] = []
+        self.ruler: tuple[tuple, tuple] | None = None              # the measure shown: from, to (board inches)
+        self.on_focus = None                                        # callback(map): its Focus button was pressed
+        self.charge_odds = None                                     # callback(unit key, roll needed) -> chance, or None
+        self.on_auspex = None                                       # callback(attacker key, target key, phase, distance, cover)
+        self.focus_btn = button("Focus", lambda: self.on_focus and self.on_focus(self), tip=FOCUS_TIP)
+        self.title_row.addWidget(self.focus_btn)
+        self.view.ruler.connect(self.show_ruler)
         self.view.scaled.connect(self._rescaled)
         self.view.right_clicked.connect(lambda: self._select(None))
         self.view.menu_asked.connect(self.token_menu)
@@ -412,7 +514,7 @@ class UnitMap(LayoutMap):
 
     def draw(self):
         """The layout, then the units on it: drawing the layout clears the scene."""
-        self.items, self._overlay_items, self._link_items = {}, [], []
+        self.items, self._overlay_items, self._link_items, self._ruler_items = {}, [], [], []
         super().draw()
         if self.layout_data:
             # what is drawn for the selected unit (rings, line of sight...) stops at the board's edges:
@@ -538,10 +640,12 @@ class UnitMap(LayoutMap):
                 self.on_change, self._moved = was, False
         self._redraw_overlays()
 
-    def menu_actions(self, key: str) -> list[MenuEntry]:
+    def menu_actions(self, key: str, other: str | None = None) -> list[MenuEntry]:
         """What a right click on a unit offers: where it goes, its turns, and, for a unit of several
-        models, its formations, the one it is in ticked."""
+        models, its formations, the one it is in ticked; with `other` (the enemy unit selected before), the
+        Armies Auspex on the two, as they stand."""
         t = self.tokens[key]
+        duels = self.duel_entries(other, key) if other else []
         entries = [MenuEntry(TO_BOARD, lambda: self.to_board(key)) if t.reserve else
                    MenuEntry(TO_RESERVES, lambda: self.to_reserves(key)), MenuEntry(ROTATE)]
         entries += [MenuEntry(text, lambda degrees=degrees: self.rotate(key, degrees)) for degrees, text in ROTATIONS]
@@ -555,7 +659,24 @@ class UnitMap(LayoutMap):
                         MenuEntry(ADD_MODEL, lambda: self.add_model(key), enabled=t.lost > 0),
                         MenuEntry(FULL_STRENGTH, lambda: self.restore(key), enabled=t.lost > 0),
                         MenuEntry(DESTROYED, lambda: self.destroy(key), enabled=not t.destroyed)]
-        return entries
+        return duels + entries
+
+    def duel_entries(self, a_key: str, b_key: str) -> list[MenuEntry]:
+        """The Auspex on two enemy units as they stand on this board, either attacking, in either phase: the
+        distance edge to edge, the target in cover when its base is on terrain, charged in the Fight phase."""
+        a, b = self.tokens.get(a_key), self.tokens.get(b_key)
+        if not a or not b or a.role == b.role or not self.on_auspex or a.reserve or b.reserve:
+            return []
+        gap = distance_to_region(a.outline(), [b.outline()])[0]
+        terrain = self.obstacles.footprints if self.obstacles else []
+        out = [MenuEntry(AUSPEX)]
+        for att, dfn in ((a, b), (b, a)):
+            cover = any(overlap(dfn.outline(), f) for f in terrain)
+            for phase, verb in (("shooting", "shoots"), ("fight", "charges")):
+                out.append(MenuEntry(f"{att.label} {verb} {dfn.label}",
+                                     lambda att=att, dfn=dfn, phase=phase, cover=cover:
+                                     self.on_auspex(att.key, dfn.key, phase, round(gap, 1), cover)))
+        return out
 
     def lose_model(self, key: str):
         """Take a model off a unit: its last one, and the unit is destroyed."""
@@ -622,9 +743,10 @@ class UnitMap(LayoutMap):
 
     def token_menu(self, key: str, at):
         """The menu of a unit, at a point of the screen; the unit is then the selected one."""
+        other = self.selected if self.selected != key else None
         self.pick(key)
         menu = QMenu(self)
-        for name, do, ticked, enabled in self.menu_actions(key):
+        for name, do, ticked, enabled in self.menu_actions(key, other):
             if do is None:                              # a heading: a rule, then its name, which can't be chosen
                 menu.addSeparator()
                 heading = QWidgetAction(menu)
@@ -680,6 +802,35 @@ class UnitMap(LayoutMap):
         """The board is shown at another size: the texts drawn over it are in pixels, and placed again."""
         self._draw_overlays()
         self._draw_plan_links()
+        self._draw_ruler()
+
+    # ---------------------------------------------------------------- measuring
+    def token_on(self, pt: tuple[float, float]) -> Token | None:
+        """The unit on the board whose base is under a point, if any."""
+        return next((t for t in self.tokens.values() if not t.reserve and inside(pt, t.outline())), None)
+
+    def show_ruler(self, a: QPointF | None, b: QPointF | None):
+        """A measure from a to b (None: none), drawn over everything until taken off."""
+        self.ruler = None if a is None or b is None else ((a.x(), a.y()), (b.x(), b.y()))
+        self._draw_ruler()
+
+    def measure_text(self) -> str:
+        """What the measure says: its length, and between two units the distance edge to edge."""
+        (x0, y0), (x1, y1) = self.ruler
+        text = f'{math.hypot(x1 - x0, y1 - y0):.1f}"'
+        a, b = self.token_on((x0, y0)), self.token_on((x1, y1))
+        if a and b and a is not b:
+            text += f'  ·  edge to edge {distance_to_region(a.outline(), [b.outline()])[0]:.1f}"'
+        return text
+
+    def _draw_ruler(self):
+        items = self._ruler_items
+        self._clear(items)
+        if not self.ruler or self.ruler[0] == self.ruler[1]:
+            return
+        (x0, y0), (x1, y1) = self.ruler
+        self._add(items, self.scene.addLine(x0, y0, x1, y1, line_pen(RULER_INK, 2, (4, 2))), Z_RULER)
+        self._halo_text(items, x1, y1, self.measure_text(), RULER_INK, Z_RULER, above=True)
 
     # ---------------------------------------------------------------- selection, moves
     def set_selected(self, key: str | None):
@@ -795,8 +946,9 @@ class UnitMap(LayoutMap):
         self._draw_overlays()
         self._draw_plan_links()
 
-    def set_plan_links(self, links: list[tuple[str, str, str]]):
-        """(attacker token key, target token key, "primary" | "secondary") for every planned target."""
+    def set_plan_links(self, links: list[tuple[str, str, str, str]]):
+        """(attacker token key, target token key, "primary" | "secondary", what the plan expects of it, written on
+        the arrow: "40% · kills 25%") for every planned target."""
         self.plan_links = list(links)
         self._draw_plan_links()
 
@@ -808,7 +960,7 @@ class UnitMap(LayoutMap):
         self._clear(items)
         if not self.overlays["plan"] or not self.layout_data:
             return
-        for a_key, d_key, rank in self.plan_links:
+        for a_key, d_key, rank, odds in self.plan_links:
             if rank == "secondary" and not self.overlays["plan2"]:
                 continue
             if not self.overlays["planall"] and self.selected not in (a_key, d_key):
@@ -824,7 +976,8 @@ class UnitMap(LayoutMap):
             self._add(items, self.scene.addLine(*p, *q, line_pen(PLAN_INK, 2.5 if first else 1.5, None if first else (4, 2.7))),
                       Z_LINK)
             self._add(items, ArrowHead(q, p, PLAN_INK), Z_LINK)
-            self._halo_text(items, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, "1st" if first else "2nd", PLAN_INK, Z_LINK)
+            tag = ("1st" if first else "2nd") + (f"  ·  {odds}" if odds else "")
+            self._halo_text(items, (p[0] + q[0]) / 2, (p[1] + q[1]) / 2, tag, PLAN_INK, Z_LINK)
 
     def _draw_overlays(self, draft: bool = False):
         """Movement rings, objective distances and line of sight of the selected unit, under the tokens.
@@ -858,7 +1011,7 @@ class UnitMap(LayoutMap):
                     self._add(items, glow, Z_OVERLAY + 0.6)
             if rays is not None and self.overlays["plan"]:      # what of it reaches its targets: green
                 reaching = []
-                for a_key, d_key, rank in self.plan_links:
+                for a_key, d_key, rank, _odds in self.plan_links:
                     d = self.tokens.get(d_key)
                     if a_key != t.key or not d or d.reserve or (rank == "secondary" and not self.overlays["plan2"]):
                         continue
@@ -882,6 +1035,8 @@ class UnitMap(LayoutMap):
             self._add(items, self.scene.addPolygon(polygon(pts), line_pen(ink, 2, (3, 1.5))), Z_OVERLAY + 0.3)
             top = max(pts, key=lambda p: p[1])                     # write it at the ring's top
             self._halo_text(items, *top, name, ink, Z_OVERLAY + 0.3, above=True)
+        if self.overlays["charge"] and self.charge_odds and not draft:
+            self._draw_charge_odds(items, t)
         if self.overlays["objectives"]:
             edge = t.outline()
             for r in self.regions:
@@ -893,6 +1048,23 @@ class UnitMap(LayoutMap):
                 else:                                       # on the objective's terrain already
                     at = r["position"]
                 self._halo_text(items, *at, f'{d:.1f}"', DISTANCE_INK, Z_OVERLAY + 0.4)
+
+
+    def charge_needed(self, t: Token, o: Token) -> float:
+        """The charge roll unit t needs to end within engagement range of unit o, from where it stands, or
+        after its move when the Movement ring is on (the charge ring's own reckoning)."""
+        gap = distance_to_region(t.outline(), [o.outline()])[0]
+        return max(0.0, gap - ENGAGEMENT_RANGE - (t.move if self.overlays["move"] else 0.0))
+
+    def _draw_charge_odds(self, items: list, t: Token):
+        """Over each enemy unit on the board, the selected unit's chance to charge it (UWUr, its re-rolls)."""
+        for o in self.tokens.values():
+            if o.role == t.role or o.reserve or o.destroyed:
+                continue
+            p = self.charge_odds(t.key, self.charge_needed(t, o))
+            if p is None:
+                continue
+            self._halo_text(items, o.x, o.y + o.box[1] / 2, f"charge {p:.0%}", CHARGE_INK, Z_OVERLAY + 0.5, above=True)
 
 
 class Legend(QWidget):

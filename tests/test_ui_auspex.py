@@ -118,6 +118,7 @@ class AuspexTest(unittest.TestCase):
         tip = lambda panel, key: panel.options._ticks[key].toolTip()            # hovering: the rule's text
         self.assertIn("1 CP", tip(left, "strat:Command Re-Roll"))
         self.assertIn("When:", tip(left, "strat:Command Re-Roll"))
+        self.assertEqual(left.options._ticks["strat:Command Re-Roll"].text(), "Command Re-Roll · 1 CP")   # its cost, at a glance
         self.assertIn("Movement phase", tip(left, "rule:Force Dome"))
         self.assertIn("Bolter Discipline", tip(left, "flag:attacker.on_objective"))      # the rules testing a state
         self.assertIn("core rules", tip(right, "flag:target.in_cover"))

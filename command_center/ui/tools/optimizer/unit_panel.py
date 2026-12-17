@@ -7,11 +7,12 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QHBoxLayout, QTabWidget, QVBoxLayout, QWidget
+from PySide6.QtGui import QCursor
+from PySide6.QtWidgets import QHBoxLayout, QMenu, QTabWidget, QVBoxLayout, QWidget
 
 from command_center.analysis.plan import (ATTACKER, PHASE_LABEL, PHASES, YOURS, TestPackage, UnitPlan,
-                                          alternatives_hint, hunter_hint, test_count, type_picked, weapon_key,
-                                          weapon_on)
+                                          alternatives_hint, hunter_hint, preset_tests, test_count, type_picked,
+                                          weapon_key, weapon_on)
 from command_center.lists.store import SavedList, faction_name
 from command_center.rules_text import ability_label
 from command_center.ui.options import OptionsBox
@@ -25,6 +26,11 @@ if TYPE_CHECKING:
     from command_center.ui.tools.optimizer.window import OptimizerWindow
 
 ON = "✓"
+
+
+PRESETS_TIP = ("Tests made for you from what UWUr offers: nothing selected, then each board state, optional "
+               "rule and stratagem alone (rule choices aside: tick those yourself). For the selected unit, the "
+               "ticked units or all of them; tests a unit already has aren't added again.")
 
 
 class UnitPlanPanel(Panel):
@@ -303,6 +309,7 @@ class UnitPlanPanel(Panel):
             col.addSpacing(4)
         bar = QHBoxLayout()
         bar.setSpacing(8)
+        bar.addWidget(button("Presets", self._presets_menu, tip=PRESETS_TIP))
         bar.addStretch(1)
         bar.addWidget(button("Clear", self._clear_draft))
         bar.addWidget(button("Add test", self.add_test, "accent"))
@@ -367,6 +374,37 @@ class UnitPlanPanel(Panel):
             self._refresh_draft("This unit already has that test.")
             return
         self._tests_changed()
+
+    # ---------------- presets
+    def _presets_menu(self):
+        menu = QMenu(self)
+        if self.index is not None:
+            menu.addAction(f"Presets for {self.army.labels[self.index]}", lambda: self.add_presets([self.index]))
+        ticked = [i for i in self.buildable if self.plan(i).included]
+        menu.addAction(f"Presets for every ticked unit ({len(ticked)})", lambda: self.add_presets(ticked))
+        menu.addAction(f"Presets for every unit ({len(self.buildable)})", lambda: self.add_presets(list(self.buildable)))
+        menu.exec(QCursor.pos())
+
+    def add_presets(self, units: list[int]) -> int:
+        """Give units the preset tests (analysis.plan.preset_tests: nothing selected, then each board state,
+        optional rule and stratagem UWUr offers them alone), those they don't have yet; they are ticked.
+        How many tests were added."""
+        added = 0
+        for i in units:
+            if i not in self.buildable:
+                continue
+            p = self.plan(i)
+            if not p.included:
+                p.set_included(True, self.role)
+            opts = self.win.unit_options(self.role, i, swing=self.swing)
+            added += sum(p.add_test(pkg) for pkg in preset_tests(opts, self.role))
+            self._refresh_row(i)
+        if self.index is not None:
+            self._refresh_tests()
+        self.win.plans_changed()
+        self._refresh_draft(f"Presets: {added} test{'s' if added != 1 else ''} added to "
+                            f"{len(units)} unit{'s' if len(units) != 1 else ''}.")
+        return added
 
     def _phases_text(self, t: TestPackage) -> str:
         return "Both" if set(t.phases) == set(PHASES) else PHASE_LABEL[t.phases[0]]

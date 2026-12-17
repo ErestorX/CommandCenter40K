@@ -4,6 +4,7 @@ from __future__ import annotations
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QKeySequence, QShortcut
 from PySide6.QtWidgets import QWidget
 
 from command_center.ui.screen import fill_screen
@@ -29,6 +30,8 @@ class ToolWindow(QWidget):
         self.setWindowTitle(f"Command Center 40K — {self.title_text}")
         self.setAttribute(Qt.WA_DeleteOnClose)
         fill_screen(self)
+        from command_center.ui.bridge_host import ASK_SHORTCUT, ask_servitor
+        self._ask_shortcut = QShortcut(QKeySequence(ASK_SHORTCUT), self, lambda: ask_servitor(self))   # the Servitor
 
     def back(self):
         self.close()

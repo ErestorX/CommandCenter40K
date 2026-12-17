@@ -15,7 +15,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QFile, QSize, Qt
-from PySide6.QtGui import QColor, QGuiApplication
+from PySide6.QtGui import QColor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (QDialog, QFileDialog, QGridLayout, QHBoxLayout, QLineEdit, QListWidget, QListWidgetItem,
                                QMessageBox, QPushButton, QVBoxLayout, QWidget)
 
@@ -402,6 +402,9 @@ class Launcher(QWidget):
         bottom = QHBoxLayout()
         bottom.setContentsMargins(0, 14, 0, 0)
         bottom.setSpacing(8)
+        from command_center.ui.bridge_host import ASK_SHORTCUT, ASK_TIP, ask_servitor
+        bottom.addWidget(button("Ask the Servitor", lambda: ask_servitor(self.app), tip=ASK_TIP))
+        QShortcut(QKeySequence(ASK_SHORTCUT), self, lambda: ask_servitor(self.app))
         bottom.addStretch(1)
         apart = [t for t in tools() if not t.needs_armies]
         needing = [t for t in tools() if t.needs_armies]
