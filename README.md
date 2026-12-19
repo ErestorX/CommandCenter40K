@@ -168,10 +168,14 @@ The results window then answers the practical questions:
   of Contempt) protects from that attacker only. A charge counts for 70% and cover for 80% (50%
   for monsters and vehicles). A slider says what a unit is worth: its points, or what it removes
   of the other army in this game. These are all under **Settings**.
-  The plan opens on its conclusions: what each side's swings remove, the enemy units that need
+  The plan opens on its conclusions: what each side's swings remove, the plan in a sentence ("shoot
+  their Boyz with your Hellblasters, then charge their Warboss with your Captain"), the enemy units that need
   attention (not dealt with, only with stratagems, or by a single unit of yours), your units at
-  risk in his swings, and the kinds of units your army struggles with. Under them, each side's
-  swings as a map: your units on the left, theirs on the right, an arrow from each attacker to
+  risk in his swings, and the kinds of units your army struggles with. Under them, the **Turn card**:
+  your two swings as numbered orders, the shooting first, then the charges, with the stratagems and
+  their CP, what the orders on each target do together, what the opponent may answer with, your units
+  with nothing to do, and what to watch out for (**Copy** puts it on the clipboard as text, to paste or
+  print). Then each side's swings as a map: your units on the left, theirs on the right, an arrow from each attacker to
   its target (blue to shoot, orange to charge; solid in the 1st swing, dashed in the 2nd) with the
   stratagems on it, and on each unit hit a bar of what is expected to be left of it, of what the
   1st swing removes (green on theirs, red on yours) and of what the 2nd removes (a darker shade),

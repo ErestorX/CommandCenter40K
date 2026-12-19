@@ -171,6 +171,7 @@ command_center/
     planner.py            army plan: two swings (yours, his), targets and stratagems in each, the
                           defender's answer, units' values, what is left poorly dealt with
     army_plans.py         saved army plans, one per pair of lists, shared with other windows
+    turn_card.py          the army plan in a player's words: a sentence, and each swing as numbered orders
   ui/
     app.py                the Qt application, the launcher's window, opens tools
     registry.py           @register_tool + auto-discovery
@@ -493,7 +494,12 @@ simulated separately, so a total doesn't account for Shooting casualties before 
     table) shows its details beside the map (`show_unit`: its status and the sentence behind it, the
     attacks on it, the best answer alone, without stratagems, who deals with it alone, what it does in
     the other swing; for ours, its attacks and the tests used, contribution, regret, edge, what hits
-    it). The tables (their units, ours, profiles) hold every number. The settings are folded
+    it). Before the map, the **Turn card** (`analysis/turn_card.py`, from the report alone): the plan in a
+    sentence (also the attention block's first line), each swing's orders numbered (shooting first, the
+    most valuable target first, its attackers the strongest first), what they do together to each target,
+    the opponent's answers, the units with nothing to do, the units at risk; **Copy** puts `as_text` on the
+    clipboard, and the Servitor's bridge sends the same text (`/v1/optimizer/plan`: `turn_card`). The tables
+    (their units, ours, profiles) hold every number. The settings are folded
     (**Settings**: the value slider, the CP and uses, the likelihoods; numbers in `widgets.SpinBox`, its
     arrows drawn as `Combo`'s); the top bar and the filters are hidden on this tab (`_tab_changed`), as
     they only drive the matrix (and which tests the next plan uses).

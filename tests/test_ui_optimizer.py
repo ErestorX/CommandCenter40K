@@ -230,7 +230,14 @@ class OptimizerTest(unittest.TestCase):
         self.assertIn("Your swings remove", res.plan_summary.text())
         self.assertIn("their swings remove", res.plan_summary.text())
         self.assertEqual([len(res.plan.swings[sw]) for sw in ("yours", "theirs")], [2, 2])
-        self.assertTrue(res.attention.text())                                # what needs attention, or that nothing does
+        self.assertTrue(res.attention.text().startswith("<b>Your plan:</b>"))   # the plan in words, then what needs attention
+        self.assertEqual(res.plan_tabs.currentIndex(), 0)                   # the turn card first: numbered orders
+        self.assertIn("1st swing", res.card_view.toPlainText())
+        self.assertIn("1. ", res.card_view.toPlainText())
+        res.copy_card()
+        from PySide6.QtWidgets import QApplication
+        self.assertEqual(QApplication.clipboard().text(), res.card_text())
+        self.assertIn(" against ", res.card_text().splitlines()[0])
         self.assertFalse(res.explore_bar.isVisible() or res.filter_panel.isVisible())   # the conclusions only
         # each swing as a map: our units on the left, theirs on the right, an arrow per attack
         self.assertTrue(res.swing_btns["yours"].isChecked())
@@ -256,9 +263,9 @@ class OptimizerTest(unittest.TestCase):
         self.assertEqual(m.selected, target)
         self.assertIn(target.split(":", 1)[1], res.details.toPlainText())
         self.assertIn("Why", res.details.toPlainText())
-        res.plan_tabs.setCurrentIndex(2)                                    # a row of a table: the same, on the map
+        res.plan_tabs.setCurrentIndex(3)                                    # a row of a table: the same, on the map
         res.show_unit(res.plan_mine.keys()[0], swings=True)
-        self.assertEqual(res.plan_tabs.currentIndex(), 0)
+        self.assertIs(res.plan_tabs.currentWidget(), res.swings_tab)
         self.assertIn("In your swings", res.details.toPlainText())
         self.assertIn("Their swings at it", res.details.toPlainText())
         self.assertFalse(m.grab().isNull())

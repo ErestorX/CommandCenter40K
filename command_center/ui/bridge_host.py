@@ -305,7 +305,8 @@ class BridgeHost:
     def _optimizer_plan(self, alive, a: str, b: str) -> dict | None:
         for r in self._results_windows(alive, a, b):
             if r.plan is not None:
-                return {"report": r.plan.report, "settings": asdict(r.plan.settings), "at": r.plan_at}
+                return {"report": r.plan.report, "settings": asdict(r.plan.settings), "card": r.card_text(),
+                        "at": r.plan_at}
         return None
 
     def _optimizer_results(self, alive, a: str, b: str) -> dict | None:

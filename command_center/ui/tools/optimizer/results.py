@@ -22,6 +22,7 @@ from command_center.analysis.plan import PHASE_LABEL, THEIRS, YOURS
 from command_center.analysis.planner import GOOD, Cancelled, PlanInputs, Planner, Settings, score
 from command_center.analysis.results import ATT_MODES, DEF_MODES, DIMS, METRICS, PHASE_VIEWS, TOTAL, Agg, ResultSet
 from command_center.analysis.sweep import TestRecord, to_csv
+from command_center.analysis.turn_card import VERB, as_text, sentence, turn_card
 from command_center.ui.charts import INK_3, SLOTS, BarChart, BarItem, Heatmap
 from command_center.ui.richtext import STYLE as RICH_STYLE
 from command_center.ui.screen import screen_height
@@ -295,7 +296,24 @@ class ResultsWindow(QWidget):
 
         self.plan_tabs = QTabWidget()
         col.addWidget(self.plan_tabs, 1)
+        card, ccol = _tab(6)                                    # the plan as orders, in a player's words
+        cbar = QHBoxLayout()
+        cbar.setSpacing(4)
+        cbar.addWidget(label("Your two swings as orders, in the order to give them: the shooting first, then the "
+                             "charges. Click a unit for why.", "muted", wrap=True), 1)
+        cbar.addWidget(button("Copy", self.copy_card, tip="The turn card as text: to paste, print or keep"))
+        ccol.addLayout(cbar)
+        ccol.addSpacing(4)
+        self.card_view = QTextBrowser()
+        self.card_view.setOpenLinks(False)
+        self.card_view.anchorClicked.connect(lambda url: self.show_unit(url.toString(), swings=True))
+        self.card_view.document().setDefaultStyleSheet(RICH_STYLE)
+        self.card_view.document().setDocumentMargin(12)
+        self.card_view.setPlainText("No plan yet.")
+        ccol.addWidget(self.card_view, 1)
+        self.plan_tabs.addTab(card, "Turn card")
         swings, scol = _tab(6)
+        self.swings_tab = swings
         bar = QHBoxLayout()
         bar.setSpacing(4)
         self.swing_btns = {}
@@ -520,7 +538,9 @@ class ResultsWindow(QWidget):
             f"Your swings remove {share(y['removed'], y['targets'])}their army ({y['removed']:.0f} value) · "
             f"their swings remove {share(t['removed'], t['targets'])}yours ({t['removed']:.0f})")
         self.plan_summary.setToolTip(VALUE_TIP)
-        lines = []
+        self.card = turn_card(plan.report)
+        orders = sentence(self.card, self._unit_link, whole=False)
+        lines = ["<b>Your plan:</b>" + orders.removeprefix("Your plan:")]
         attention = sorted((u for u in y["targets"] if u["status"] in ATTENTION),
                            key=lambda u: (ATTENTION.index(u["status"]), -u["value"]))
         if attention:
@@ -542,8 +562,55 @@ class ResultsWindow(QWidget):
                 f'{escape(p["profile"])} <span style="color:{C["muted"]}">({escape(", ".join(p["units"]))})</span>'
                 for p in gaps[:4]))
         self.attention.setText("<br>".join(lines))
+        self._fill_card()
         self._fill_tables()
         self.show_swing(self._swing)
+
+    @staticmethod
+    def _unit_link(unit: str, side: str) -> str:
+        color = C["accent"] if side == "mine" else C["warn"]
+        return f'<a href="{side}:{escape(unit)}" style="color:{color}">{escape(unit)}</a>'
+
+    def _fill_card(self):
+        """The turn card: the plan in a sentence, then each swing's numbered orders, what they do to each target
+        and what the opponent may answer with, the units with nothing to do; what to watch out for."""
+        card, link, pct = self.card, self._unit_link, lambda v: f"{v:.0%}"     # noqa: E731
+        h = [f"<p>{sentence(card, link)}</p>"]
+        for sw in card.swings:
+            title = "1st swing" if sw.k == 0 else "2nd swing, at what the 1st left"
+            h.append(f"<h3>{title}</h3><p class='meta'>You spend {sw.cp} CP"
+                     + (f", they answer with {sw.enemy_cp} CP" if sw.enemy_cp else "") + "</p>")
+            if not sw.strikes:
+                h.append("<p>Nothing worth attacking.</p>")
+            for s in sw.strikes:
+                rows = []
+                for o in s.orders:
+                    strats = (f' — <b>{escape(", ".join(o.strats))}</b> ({o.cp} CP)' if o.strats else "")
+                    rows.append(f"<b>{o.n}.</b> {VERB[o.phase]} {link(s.target, 'his')} with {link(o.unit, 'mine')}"
+                                f"{strats} <span class='meta'>alone {pct(o.alone)} · {escape(o.test)}</span>")
+                answer = (f'<br><span style="color:{C["warn"]}">They may answer with {escape("; ".join(s.answers))}'
+                          "</span>" if s.answers else "")
+                h.append("<p>" + "<br>".join(rows) + f"<br>&nbsp;&nbsp;→ removes {pct(s.share)} of it, destroys it "
+                         f"{pct(s.p)}" + (" (if still there)" if sw.k else "") + answer + "</p>")
+            if sw.idle:
+                h.append("<p class='meta'>Nothing to do: " + ", ".join(link(u, "mine") for u in sw.idle) + "</p>")
+        if card.dangers:
+            h.append("<h3>Watch out</h3><p>" + "<br>".join(
+                f"{link(d.unit, 'mine')}: destroyed {pct(d.p)}" + (f", mostly by {link(d.by, 'his')}" if d.by else "")
+                for d in card.dangers) + "</p>")
+        self.card_view.setHtml("".join(h))
+
+    def card_text(self) -> str:
+        """The turn card as text (as_text), titled with the two lists."""
+        if not self.plan:
+            return ""
+        title = f"{self.selection.attacker.path.stem} against {self.selection.defender.path.stem}"
+        return as_text(self.card, title)
+
+    def copy_card(self):
+        from PySide6.QtWidgets import QApplication
+        if self.plan:
+            QApplication.clipboard().setText(self.card_text())
 
     def _fill_tables(self):
         y = self.plan.report[YOURS]
@@ -661,7 +728,7 @@ class ResultsWindow(QWidget):
         if not key or not self.plan:
             return
         if swings:
-            self.plan_tabs.setCurrentIndex(0)
+            self.plan_tabs.setCurrentWidget(self.swings_tab)
         self.turn_map.select(key)
         side, _, name = key.partition(":")
         rep = self.plan.report

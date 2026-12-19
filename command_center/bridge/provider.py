@@ -134,7 +134,8 @@ class Provider:
         live = self._maybe_live("optimizer_plan", a=str(a), b=str(b))
         if live:
             return {"a": self.name_of(a), "b": self.name_of(b), "swings": live["report"], "settings": live["settings"],
-                    "as_of": stamp(live["at"]), "source": "Engagement Optimizer", "saved": False}
+                    "turn_card": live.get("card", ""), "as_of": stamp(live["at"]), "source": "Engagement Optimizer",
+                    "saved": False}
         saved = self.ctx.army_plans.get(a, b)
         if saved is None:
             raise BridgeError(409, "no_state", "No army plan for these two lists yet: Cogitate in the Engagement Optimizer")
